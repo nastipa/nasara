@@ -85,6 +85,14 @@ export default function FarmTab() {
 
   const marketplaceActions: FarmAction[] = [
     {
+  title: "Browse Farm Marketplace",
+  description: "Discover agricultural products from farmers",
+  icon: "🛒",
+  route: "/farm/marketplace",
+  color: "#16834A",
+  background: "#E7F6EC",
+},
+    {
       title: "Browse Farms",
       description: "Discover farms and available produce",
       icon: "🌍",
