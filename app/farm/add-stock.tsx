@@ -216,6 +216,8 @@ export default function AddStockScreen() {
 
   const [productName, setProductName] =
     useState("");
+    const [description, setDescription] =
+  useState("");
 
   const [quantity, setQuantity] =
     useState("");
@@ -318,7 +320,11 @@ export default function AddStockScreen() {
         Alert.alert("Select product");
         return;
       }
-
+      
+      if (!unit.trim()) {
+  Alert.alert("Select unit");
+  return;
+}
       if (!quantity) {
         Alert.alert("Enter quantity");
         return;
@@ -355,8 +361,9 @@ const {
     user_id: userId,
     category,
     product_name: productName,
+    description: description.trim() || null,
     quantity: Number(quantity),
-    unit,
+    unit: unit.trim(),
     price: Number(price || 0),
 
     image_url:
@@ -432,6 +439,7 @@ try {
 
       setCategory("");
       setProductName("");
+      setDescription("");
       setQuantity("");
       setUnit("");
       setPrice("");
@@ -579,7 +587,30 @@ try {
           </View>
         </>
       )}
+       <Text
+  style={{
+    fontWeight: "bold",
+    marginTop: 20,
+    marginBottom: 8,
+  }}
+>
+  Product Description
+</Text>
 
+<TextInput
+  placeholder="Describe the product, quality, condition, location or other useful details..."
+  value={description}
+  onChangeText={setDescription}
+  multiline
+  textAlignVertical="top"
+  style={{
+    borderWidth: 1,
+    borderColor: "#ccc",
+    borderRadius: 10,
+    padding: 12,
+    minHeight: 110,
+  }}
+/>
       <TextInput
         placeholder="Quantity"
         value={quantity}

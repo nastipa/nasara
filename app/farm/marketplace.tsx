@@ -3,18 +3,19 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-    ActivityIndicator,
-    Alert,
-    FlatList,
-    RefreshControl,
-    ScrollView,
-    StatusBar,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
-    useWindowDimensions,
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+  useWindowDimensions,
 } from "react-native";
 
 import { supabase } from "../../lib/supabase";
@@ -270,6 +271,26 @@ export default function FarmMarketplaceScreen() {
 
   const cardWidth = (screenWidth - 42) / 2;
 
+  // ============================================================
+    // 🔔 CROSS-PLATFORM MESSAGE
+    // ============================================================
+    
+    const showMessage = (
+      title: string,
+      message?: string
+    ) => {
+      if (Platform.OS === "web") {
+        if (typeof window !== "undefined") {
+          window.alert(
+            message ? `${title}\n\n${message}` : title
+          );
+        }
+        return;
+      }
+    
+      Alert.alert(title, message || "");
+    };
+
   // ---------------------------------------------------
   // LOAD CURRENT USER
   // ---------------------------------------------------
@@ -367,7 +388,7 @@ export default function FarmMarketplaceScreen() {
     } catch (error: any) {
       console.log("Farm marketplace error:", error);
 
-      Alert.alert(
+     showMessage(
         "Unable to load products",
         error?.message ||
           "Please check your connection and try again."
@@ -482,7 +503,7 @@ export default function FarmMarketplaceScreen() {
         const farmerId = product.farmer_id;
 
         if (!farmerId) {
-          Alert.alert(
+         showMessage(
             "Farmer unavailable",
             "We could not identify the farmer for this product."
           );
@@ -491,7 +512,7 @@ export default function FarmMarketplaceScreen() {
         }
 
         if (farmerId === currentUserId) {
-          Alert.alert(
+         showMessage(
             "Your product",
             "You cannot start a chat with yourself."
           );
@@ -619,7 +640,7 @@ export default function FarmMarketplaceScreen() {
       } catch (error: any) {
         console.log("Farm chat error:", error);
 
-        Alert.alert(
+        showMessage(
           "Chat unavailable",
           error?.message ||
             "We could not open a chat with this farmer. Please try again."
@@ -657,13 +678,24 @@ export default function FarmMarketplaceScreen() {
             </View>
           </View>
 
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={onRefresh}
-            style={styles.headerIconButton}
-          >
-            <Text style={styles.headerIcon}>↻</Text>
-          </TouchableOpacity>
+          <View style={styles.headerActions}>
+  <TouchableOpacity
+    activeOpacity={0.85}
+    onPress={() => router.push("/farm/orders" as any)}
+    style={styles.ordersHeaderButton}
+  >
+    <Text style={styles.ordersHeaderIcon}>📋</Text>
+    <Text style={styles.ordersHeaderText}>My Orders</Text>
+  </TouchableOpacity>
+
+  <TouchableOpacity
+    activeOpacity={0.8}
+    onPress={onRefresh}
+    style={styles.headerIconButton}
+  >
+    <Text style={styles.headerIcon}>↻</Text>
+  </TouchableOpacity>
+</View>
         </View>
 
         <View style={styles.headerDivider} />
@@ -1981,4 +2013,32 @@ const styles = StyleSheet.create({
     fontSize: 10,
     marginTop: 10,
   },
+  headerActions: {
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 7,
+},
+
+ordersHeaderButton: {
+  minHeight: 35,
+  paddingHorizontal: 9,
+  borderRadius: 10,
+  backgroundColor: "rgba(217,173,85,0.16)",
+  borderWidth: 1,
+  borderColor: GOLD,
+  flexDirection: "row",
+  alignItems: "center",
+  justifyContent: "center",
+},
+
+ordersHeaderIcon: {
+  fontSize: 11,
+  marginRight: 5,
+},
+
+ordersHeaderText: {
+  color: GOLD,
+  fontSize: 9,
+  fontWeight: "900",
+},
 });
