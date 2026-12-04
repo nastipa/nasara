@@ -1,24 +1,25 @@
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-    ActivityIndicator,
-    Alert,
-    KeyboardAvoidingView,
-    Modal,
-    Platform,
-    RefreshControl,
-    ScrollView,
-    StatusBar,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  StatusBar,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from "react-native";
 
 import { supabase } from "../../lib/supabase";
 
 // ======================================================
 // NASARA FARMER-POWERED AGRICULTURAL MARKET PRICES
+// MARKET COMPARISON + FARMER PRICE REPORTING
 // ======================================================
 
 const COLORS = {
@@ -33,7 +34,6 @@ const COLORS = {
   gold: "#E5A52B",
   red: "#D94841",
   orange: "#FFF4DB",
-  warning: "#FFF0E5",
 };
 
 type Region = {
@@ -68,11 +68,37 @@ type PriceRecord = {
   price_type: string;
   observation_date: string;
   notes: string | null;
-  status: "published" | "flagged" | "removed";
+  status: "published" | "withdrawn";
   created_at?: string;
 };
 
 type PriceType = "farm_gate" | "wholesale" | "retail";
+
+type MarketComparison = {
+  market: Market;
+  unit: string;
+  prices: number[];
+  median: number;
+  lowest: number;
+  highest: number;
+  reports: number;
+  latestDate: string;
+};
+
+type PriceTrendPoint = {
+  date: string;
+  median: number;
+  reports: number;
+};
+
+type PriceTrendGroup = {
+  market: Market;
+  unit: string;
+  priceType: string;
+  points: PriceTrendPoint[];
+  totalReports: number;
+  changePercent: number | null;
+};
 
 const PRICE_TYPES: {
   label: string;
@@ -96,26 +122,22 @@ const PRICE_TYPES: {
   },
 ];
 
- // ============================================================
-    // 🔔 CROSS-PLATFORM MESSAGE
-    // ============================================================
-    
-    const showMessage = (
-      title: string,
-      message?: string
-    ) => {
-      if (Platform.OS === "web") {
-        if (typeof window !== "undefined") {
-          window.alert(
-            message ? `${title}\n\n${message}` : title
-          );
-        }
-        return;
-      }
-    
-      Alert.alert(title, message || "");
-    };
+// ======================================================
+// CROSS-PLATFORM MESSAGE HELPER
+// ======================================================
 
+const showMessage = (title: string, message?: string) => {
+  if (Platform.OS === "web") {
+    if (typeof window !== "undefined") {
+      window.alert(
+        message ? `${title}\n\n${message}` : title
+      );
+    }
+    return;
+  }
+
+  Alert.alert(title, message || "");
+};
 
 // ======================================================
 // HELPERS
@@ -144,6 +166,16 @@ const formatDate = (date: string) => {
     month: "short",
     year: "numeric",
   });
+};
+
+const getLocalDateString = () => {
+  const date = new Date();
+
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
 };
 
 const getPriceTypeLabel = (value: string) => {
@@ -182,6 +214,21 @@ const getFreshnessLabel = (date: string) => {
   return "Older report";
 };
 
+// Median is used instead of an average to reduce the influence
+// of unusually high or low farmer-reported prices.
+const getMedian = (values: number[]) => {
+  if (!values.length) return 0;
+
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+
+  if (sorted.length % 2 === 0) {
+    return (sorted[middle - 1] + sorted[middle]) / 2;
+  }
+
+  return sorted[middle];
+};
+
 // ======================================================
 // MAIN SCREEN
 // ======================================================
@@ -207,7 +254,18 @@ export default function FarmMarketPricesScreen() {
     PriceType | "all"
   >("all");
 
+  // Price trend period: 7, 30 or 90 days
+const [trendDays, setTrendDays] = useState<7 | 30 | 90>(30);
+
   const [commoditySearch, setCommoditySearch] = useState("");
+
+  const [withdrawConfirmVisible, setWithdrawConfirmVisible] =
+  useState(false);
+
+const [reportToWithdraw, setReportToWithdraw] =
+  useState<PriceRecord | null>(null);
+
+const [withdrawing, setWithdrawing] = useState(false);
 
   // Submission / editing modal
   const [submitVisible, setSubmitVisible] = useState(false);
@@ -257,9 +315,7 @@ export default function FarmMarketPricesScreen() {
 
         (supabase as any)
           .from("farm_markets")
-          .select(
-            "id, market_name, town, district, region, region_id"
-          )
+          .select("id, market_name, town, district, region, region_id")
           .eq("is_active", true)
           .order("market_name"),
 
@@ -268,7 +324,7 @@ export default function FarmMarketPricesScreen() {
           .select(
             "id, commodity_id, market_id, submitted_by, price, currency, unit, price_type, observation_date, notes, status, created_at"
           )
-          .in("status", ["published", "flagged"])
+          .eq("status", "published")
           .order("observation_date", { ascending: false })
           .limit(300),
       ]);
@@ -323,7 +379,7 @@ export default function FarmMarketPricesScreen() {
     } catch (error: any) {
       console.log("Market prices loading error:", error);
 
-      Alert.alert(
+     showMessage(
         "Unable to load market prices",
         error?.message || "Please check your internet connection."
       );
@@ -347,49 +403,49 @@ export default function FarmMarketPricesScreen() {
   };
 
   // ======================================================
+  // REGION HELPERS
+  // ======================================================
+
+  const marketBelongsToRegion = (
+    market: Market,
+    regionId: number | null
+  ) => {
+    if (!regionId) return true;
+
+    const regionName = regions.find(
+      (region) => region.id === regionId
+    )?.region_name;
+
+    return (
+      market.region_id === regionId ||
+      market.region?.toLowerCase() === regionName?.toLowerCase()
+    );
+  };
+
+  // ======================================================
   // DERIVED DATA
   // ======================================================
 
   const availableMarkets = useMemo(() => {
-    if (!selectedRegion) return markets;
-
-    const selectedRegionName = regions.find(
-      (item) => item.id === selectedRegion
-    )?.region_name;
-
-    return markets.filter(
-      (market) =>
-        market.region_id === selectedRegion ||
-        (
-          !market.region_id &&
-          market.region?.toLowerCase() ===
-            selectedRegionName?.toLowerCase()
-        )
+    return markets.filter((market) =>
+      marketBelongsToRegion(market, selectedRegion)
     );
-  }, [markets, regions, selectedRegion]);
+  }, [markets, selectedRegion, regions]);
 
   const submitAvailableMarkets = useMemo(() => {
-    if (!submitRegion) return [];
-
-    const selectedRegionName = regions.find(
-      (item) => item.id === submitRegion
-    )?.region_name;
-
-    return markets.filter(
-      (market) =>
-        market.region_id === submitRegion ||
-        (
-          !market.region_id &&
-          market.region?.toLowerCase() ===
-            selectedRegionName?.toLowerCase()
-        )
+    return markets.filter((market) =>
+      marketBelongsToRegion(market, submitRegion)
     );
-  }, [markets, regions, submitRegion]);
+  }, [markets, submitRegion, regions]);
 
-  const filteredCommodities = commodities.filter((item) =>
-    item.name
-      .toLowerCase()
-      .includes(commoditySearch.trim().toLowerCase())
+  const filteredCommodities = useMemo(
+    () =>
+      commodities.filter((item) =>
+        item.name
+          .toLowerCase()
+          .includes(commoditySearch.trim().toLowerCase())
+      ),
+    [commodities, commoditySearch]
   );
 
   const filteredPrices = useMemo(() => {
@@ -401,10 +457,7 @@ export default function FarmMarketPricesScreen() {
         return false;
       }
 
-      if (
-        selectedMarket &&
-        price.market_id !== selectedMarket
-      ) {
+      if (selectedMarket && price.market_id !== selectedMarket) {
         return false;
       }
 
@@ -415,25 +468,12 @@ export default function FarmMarketPricesScreen() {
         return false;
       }
 
-      if (selectedRegion) {
-        const market = markets.find(
-          (item) => item.id === price.market_id
-        );
+      const market = markets.find(
+        (item) => item.id === price.market_id
+      );
 
-        const selectedRegionName = regions.find(
-          (item) => item.id === selectedRegion
-        )?.region_name;
-
-        if (
-          !market ||
-          (
-            market.region_id !== selectedRegion &&
-            market.region?.toLowerCase() !==
-              selectedRegionName?.toLowerCase()
-          )
-        ) {
-          return false;
-        }
+      if (!market || !marketBelongsToRegion(market, selectedRegion)) {
+        return false;
       }
 
       return true;
@@ -441,11 +481,137 @@ export default function FarmMarketPricesScreen() {
   }, [
     prices,
     markets,
-    regions,
     selectedCommodity,
     selectedMarket,
-    selectedRegion,
     selectedPriceType,
+    selectedRegion,
+    regions,
+  ]);
+
+  // ======================================================
+  // PRICE TREND ANALYSIS
+  // Groups reports by market, price category and unit.
+  // Uses daily median prices to reduce outlier influence.
+  // ======================================================
+
+  const priceTrendGroups = useMemo((): PriceTrendGroup[] => {
+    // A commodity must be selected before calculating trends.
+    if (!selectedCommodity) return [];
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const cutoff = new Date(today);
+    cutoff.setDate(cutoff.getDate() - (trendDays - 1));
+
+    const toDateKey = (date: Date) =>
+      [
+        date.getFullYear(),
+        String(date.getMonth() + 1).padStart(2, "0"),
+        String(date.getDate()).padStart(2, "0"),
+      ].join("-");
+
+    const cutoffKey = toDateKey(cutoff);
+    const todayKey = toDateKey(today);
+
+    // First group by market, price category and unit.
+    const grouped = new Map<string, PriceRecord[]>();
+
+    filteredPrices.forEach((record) => {
+      const dateKey = record.observation_date?.slice(0, 10);
+      const amount = Number(record.price);
+
+      if (!dateKey || dateKey < cutoffKey || dateKey > todayKey) {
+        return;
+      }
+
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return;
+      }
+
+      const normalizedUnit = record.unit.trim().toLowerCase();
+
+      const groupKey = [
+        record.market_id,
+        record.price_type,
+        normalizedUnit,
+      ].join("|");
+
+      const existing = grouped.get(groupKey) || [];
+      existing.push(record);
+      grouped.set(groupKey, existing);
+    });
+
+    const results: PriceTrendGroup[] = [];
+
+    grouped.forEach((records) => {
+      const first = records[0];
+
+      const market = markets.find(
+        (item) => item.id === first.market_id
+      );
+
+      if (!market) return;
+
+      // Group reports by observation date.
+      const dailyGroups = new Map<string, number[]>();
+
+      records.forEach((record) => {
+        const dateKey = record.observation_date.slice(0, 10);
+        const amount = Number(record.price);
+
+        const existing = dailyGroups.get(dateKey) || [];
+        existing.push(amount);
+        dailyGroups.set(dateKey, existing);
+      });
+
+      const points: PriceTrendPoint[] = Array.from(
+        dailyGroups.entries()
+      )
+        .map(([date, values]) => ({
+          date,
+          median: getMedian(values),
+          reports: values.length,
+        }))
+        .sort((a, b) => a.date.localeCompare(b.date));
+
+      if (!points.length) return;
+
+      const earliest = points[0];
+      const latest = points[points.length - 1];
+
+      // Percentage movement is calculated only when
+      // there are reports on at least two different dates.
+      const changePercent =
+        points.length >= 2 && earliest.median > 0
+          ? ((latest.median - earliest.median) /
+              earliest.median) *
+            100
+          : null;
+
+      results.push({
+        market,
+        unit: first.unit,
+        priceType: first.price_type,
+        points,
+        totalReports: records.length,
+        changePercent,
+      });
+    });
+
+    return results.sort((a, b) => {
+      const marketComparison =
+        a.market.market_name.localeCompare(b.market.market_name);
+
+      if (marketComparison !== 0) return marketComparison;
+
+      return a.priceType.localeCompare(b.priceType);
+    });
+  }, [
+    filteredPrices,
+    markets,
+    selectedCommodity,
+    trendDays,
   ]);
 
   const latestReportDate = useMemo(() => {
@@ -465,6 +631,113 @@ export default function FarmMarketPricesScreen() {
       ).length,
     [prices, currentUserId]
   );
+
+  // ======================================================
+  // MARKET-TO-MARKET COMPARISON
+  // Does not use selectedMarket, so all markets in the
+  // selected region can be compared against one another.
+  // ======================================================
+
+  const comparisonGroups = useMemo(() => {
+    if (!selectedCommodity) return [];
+
+    const comparisonPrices = prices.filter((price) => {
+      if (price.commodity_id !== selectedCommodity) return false;
+
+      if (
+        selectedPriceType !== "all" &&
+        price.price_type !== selectedPriceType
+      ) {
+        return false;
+      }
+
+      const market = markets.find(
+        (item) => item.id === price.market_id
+      );
+
+      if (!market || !marketBelongsToRegion(market, selectedRegion)) {
+        return false;
+      }
+
+      return true;
+    });
+
+    // Separate reports by market AND unit.
+    // This prevents comparing prices per bag with prices per kg.
+    const grouped = new Map<string, PriceRecord[]>();
+
+    comparisonPrices.forEach((record) => {
+      const unit = record.unit.trim().toLowerCase();
+      const key = `${record.market_id}-${unit}`;
+
+      const existing = grouped.get(key) || [];
+      existing.push(record);
+      grouped.set(key, existing);
+    });
+
+    const results: MarketComparison[] = [];
+
+    grouped.forEach((records) => {
+      const first = records[0];
+
+      const market = markets.find(
+        (item) => item.id === first.market_id
+      );
+
+      if (!market) return;
+
+      const values = records
+        .map((record) => Number(record.price))
+        .filter((value) => Number.isFinite(value) && value > 0);
+
+      if (!values.length) return;
+
+      const latestDate = records.reduce(
+        (latest, record) =>
+          record.observation_date > latest
+            ? record.observation_date
+            : latest,
+        records[0].observation_date
+      );
+
+      results.push({
+        market,
+        unit: first.unit,
+        prices: values,
+        median: getMedian(values),
+        lowest: Math.min(...values),
+        highest: Math.max(...values),
+        reports: values.length,
+        latestDate,
+      });
+    });
+
+    return results.sort((a, b) => a.median - b.median);
+  }, [
+    prices,
+    markets,
+    selectedCommodity,
+    selectedRegion,
+    selectedPriceType,
+    regions,
+  ]);
+
+  const comparisonUnitGroups = useMemo(() => {
+    const grouped = new Map<string, MarketComparison[]>();
+
+    comparisonGroups.forEach((item) => {
+      const key = item.unit.trim().toLowerCase();
+      const existing = grouped.get(key) || [];
+
+      existing.push(item);
+      grouped.set(key, existing);
+    });
+
+    return Array.from(grouped.entries()).map(([unit, items]) => ({
+      unit,
+      items,
+    }));
+  }, [comparisonGroups]);
 
   // ======================================================
   // FILTER HANDLERS
@@ -525,7 +798,7 @@ export default function FarmMarketPricesScreen() {
 
   const openEditReport = (item: PriceRecord) => {
     if (item.submitted_by !== currentUserId) {
-     showMessage(
+      showMessage(
         "Not permitted",
         "You can only edit your own price reports."
       );
@@ -566,7 +839,7 @@ export default function FarmMarketPricesScreen() {
     const amount = Number(submitPrice);
 
     if (!submitCommodity) {
-       showMessage("Select a commodity", "Choose a commodity first.");
+      showMessage("Select a commodity", "Choose a commodity first.");
       return;
     }
 
@@ -576,7 +849,7 @@ export default function FarmMarketPricesScreen() {
     }
 
     if (!submitMarket) {
-      showMessage("Select a market", "Choose a market first.");
+     showMessage("Select a market", "Choose a market first.");
       return;
     }
 
@@ -585,7 +858,7 @@ export default function FarmMarketPricesScreen() {
       !Number.isFinite(amount) ||
       amount <= 0
     ) {
-       showMessage(
+     showMessage(
         "Invalid price",
         "Enter a valid price greater than zero."
       );
@@ -593,7 +866,7 @@ export default function FarmMarketPricesScreen() {
     }
 
     if (!submitUnit.trim()) {
-       showMessage("Unit required", "Enter the price unit.");
+     showMessage("Unit required", "Enter the price unit.");
       return;
     }
 
@@ -606,7 +879,7 @@ export default function FarmMarketPricesScreen() {
       } = await supabase.auth.getUser();
 
       if (authError || !user) {
-         showMessage(
+       showMessage(
           "Login required",
           "Please log in to submit agricultural market prices."
         );
@@ -620,7 +893,7 @@ export default function FarmMarketPricesScreen() {
         currency: "GHS",
         unit: submitUnit.trim(),
         price_type: submitPriceType,
-        observation_date: new Date().toISOString().slice(0, 10),
+        observation_date: getLocalDateString(),
         notes: submitNotes.trim() || null,
       };
 
@@ -648,7 +921,7 @@ export default function FarmMarketPricesScreen() {
 
         if (error) throw error;
 
-         showMessage(
+        showMessage(
           "Price published",
           "Your price report is now published and available for other Nasara users to view."
         );
@@ -663,7 +936,7 @@ export default function FarmMarketPricesScreen() {
     } catch (error: any) {
       console.log("Price submission error:", error);
 
-       showMessage(
+      showMessage(
         editingPriceId ? "Update failed" : "Submission failed",
         error?.message ||
           "We could not save your price report. Please try again."
@@ -673,71 +946,75 @@ export default function FarmMarketPricesScreen() {
     }
   };
 
-  // ======================================================
-  // WITHDRAW OWN REPORT
-  // ======================================================
+  /// ======================================================
+// WITHDRAW OWN REPORT
+// ======================================================
 
-  const withdrawReport = (item: PriceRecord) => {
-    if (item.submitted_by !== currentUserId) {
-       showMessage(
-        "Not permitted",
-        "You can only withdraw your own price reports."
-      );
+const withdrawReport = (item: PriceRecord) => {
+  if (item.submitted_by !== currentUserId) {
+    showMessage(
+      "Not permitted",
+      "You can only withdraw your own price reports."
+    );
+    return;
+  }
+
+  setReportToWithdraw(item);
+  setWithdrawConfirmVisible(true);
+};
+
+// ======================================================
+// CONFIRM WITHDRAWAL
+// ======================================================
+
+const confirmWithdrawReport = async () => {
+  if (!reportToWithdraw || withdrawing) return;
+
+  try {
+    setWithdrawing(true);
+
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      showMessage("Login required", "Please log in again.");
       return;
     }
 
-    Alert.alert(
-      "Withdraw price report?",
-      "This report will no longer appear in public market price results.",
-      [
-        {
-          text: "Cancel",
-          style: "cancel",
-        },
-        {
-          text: "Withdraw",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              const {
-                data: { user },
-                error: authError,
-              } = await supabase.auth.getUser();
+    const { error } = await (supabase as any)
+      .from("farm_market_prices")
+      .update({ status: "withdrawn" })
+      .eq("id", reportToWithdraw.id)
+      .eq("submitted_by", user.id);
 
-              if (authError || !user) {
-                 showMessage("Login required", "Please log in again.");
-                return;
-              }
+    if (error) throw error;
 
-              const { error } = await (supabase as any)
-                .from("farm_market_prices")
-                .update({ status: "removed" })
-                .eq("id", item.id)
-                .eq("submitted_by", user.id);
-
-              if (error) throw error;
-
-              setPrices((previous) =>
-                previous.filter((price) => price.id !== item.id)
-              );
-
-               showMessage(
-                "Report withdrawn",
-                "Your price report is no longer publicly visible."
-              );
-            } catch (error: any) {
-              console.log("Withdraw report error:", error);
-
-              showMessage(
-                "Unable to withdraw report",
-                error?.message || "Please try again."
-              );
-            }
-          },
-        },
-      ]
+    setPrices((previous) =>
+      previous.filter(
+        (price) => price.id !== reportToWithdraw.id
+      )
     );
-  };
+
+    setWithdrawConfirmVisible(false);
+    setReportToWithdraw(null);
+
+    showMessage(
+      "Report withdrawn",
+      "Your price report is no longer publicly visible."
+    );
+  } catch (error: any) {
+    console.log("Withdraw report error:", error);
+
+    showMessage(
+      "Unable to withdraw report",
+      error?.message || "Please try again."
+    );
+  } finally {
+    setWithdrawing(false);
+  }
+};
 
   // ======================================================
   // REUSABLE CHIP
@@ -776,6 +1053,570 @@ export default function FarmMarketPricesScreen() {
   );
 
   // ======================================================
+  // MARKET COMPARISON CARD
+  // ======================================================
+
+  const renderComparisonCard = (
+    item: MarketComparison,
+    index: number
+  ) => {
+    const isLowest = index === 0;
+
+    return (
+      <View
+        key={`${item.market.id}-${item.unit}`}
+        style={{
+          backgroundColor: COLORS.white,
+          borderRadius: 17,
+          padding: 15,
+          marginBottom: 10,
+          borderWidth: 1,
+          borderColor: isLowest ? "#B9DFC4" : COLORS.border,
+        }}
+      >
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <View style={{ flex: 1, paddingRight: 8 }}>
+            <Text
+              style={{
+                color: COLORS.text,
+                fontSize: 15,
+                fontWeight: "900",
+              }}
+            >
+              {item.market.market_name}
+            </Text>
+
+            <Text
+              style={{
+                color: COLORS.muted,
+                fontSize: 10,
+                marginTop: 4,
+              }}
+            >
+              {item.market.town}, {item.market.region}
+            </Text>
+          </View>
+
+          {isLowest && (
+            <View
+              style={{
+                backgroundColor: COLORS.lightGreen,
+                paddingHorizontal: 9,
+                paddingVertical: 6,
+                borderRadius: 9,
+              }}
+            >
+              <Text
+                style={{
+                  color: COLORS.primary,
+                  fontSize: 9,
+                  fontWeight: "900",
+                }}
+              >
+                LOWEST MEDIAN
+              </Text>
+            </View>
+          )}
+        </View>
+
+        <View
+          style={{
+            backgroundColor: COLORS.background,
+            borderRadius: 12,
+            padding: 12,
+            marginTop: 12,
+          }}
+        >
+          <Text
+            style={{
+              color: COLORS.muted,
+              fontSize: 9,
+              fontWeight: "900",
+              letterSpacing: 0.7,
+            }}
+          >
+            MEDIAN REPORTED PRICE
+          </Text>
+
+          <Text
+            style={{
+              color: COLORS.primary,
+              fontSize: 24,
+              fontWeight: "900",
+              marginTop: 4,
+            }}
+          >
+            {formatMoney(item.median)}
+          </Text>
+
+          <Text
+            style={{
+              color: COLORS.muted,
+              fontSize: 10,
+              marginTop: 3,
+            }}
+          >
+            Per {item.unit}
+          </Text>
+        </View>
+
+        <View
+          style={{
+            flexDirection: "row",
+            marginTop: 13,
+          }}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: COLORS.muted, fontSize: 9 }}>
+              LOWEST REPORT
+            </Text>
+            <Text
+              style={{
+                color: COLORS.text,
+                fontSize: 12,
+                fontWeight: "900",
+                marginTop: 4,
+              }}
+            >
+              {formatMoney(item.lowest)}
+            </Text>
+          </View>
+
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: COLORS.muted, fontSize: 9 }}>
+              HIGHEST REPORT
+            </Text>
+            <Text
+              style={{
+                color: COLORS.text,
+                fontSize: 12,
+                fontWeight: "900",
+                marginTop: 4,
+              }}
+            >
+              {formatMoney(item.highest)}
+            </Text>
+          </View>
+
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: COLORS.muted, fontSize: 9 }}>
+              REPORTS
+            </Text>
+            <Text
+              style={{
+                color: COLORS.text,
+                fontSize: 12,
+                fontWeight: "900",
+                marginTop: 4,
+              }}
+            >
+              {item.reports}
+            </Text>
+          </View>
+        </View>
+
+        <View
+          style={{
+            borderTopWidth: 1,
+            borderTopColor: COLORS.border,
+            marginTop: 12,
+            paddingTop: 10,
+          }}
+        >
+          <Text
+            style={{
+              color: COLORS.muted,
+              fontSize: 10,
+            }}
+          >
+            Latest observation: {formatDate(item.latestDate)}
+          </Text>
+        </View>
+      </View>
+    );
+  };
+
+  // ======================================================
+  // PRICE TREND CARD
+  // ======================================================
+
+  const renderPriceTrendCard = (item: PriceTrendGroup) => {
+    const firstPoint = item.points[0];
+    const latestPoint = item.points[item.points.length - 1];
+
+    const change = item.changePercent;
+
+    const isRising = change !== null && change > 0;
+    const isFalling = change !== null && change < 0;
+
+    const trendColor = isRising
+      ? COLORS.red
+      : isFalling
+        ? COLORS.primary
+        : COLORS.gold;
+
+    const trendLabel =
+      change === null
+        ? "INSUFFICIENT HISTORY"
+        : isRising
+          ? "PRICE INCREASE"
+          : isFalling
+            ? "PRICE DECREASE"
+            : "PRICE STABLE";
+
+    const chartPoints = item.points.slice(-8);
+
+    const maximumPrice = Math.max(
+      ...chartPoints.map((point) => point.median),
+      1
+    );
+
+    return (
+      <View
+        key={`${item.market.id}-${item.priceType}-${item.unit}`}
+        style={{
+          backgroundColor: COLORS.white,
+          borderRadius: 18,
+          padding: 16,
+          marginBottom: 12,
+          borderWidth: 1,
+          borderColor: COLORS.border,
+        }}
+      >
+        {/* MARKET INFORMATION */}
+
+        <Text
+          style={{
+            color: COLORS.text,
+            fontSize: 15,
+            fontWeight: "900",
+          }}
+        >
+          {item.market.market_name}
+        </Text>
+
+        <Text
+          style={{
+            color: COLORS.muted,
+            fontSize: 10,
+            marginTop: 4,
+          }}
+        >
+          {item.market.town}, {item.market.region}
+        </Text>
+
+        <View
+          style={{
+            backgroundColor: COLORS.background,
+            alignSelf: "flex-start",
+            borderRadius: 8,
+            paddingHorizontal: 9,
+            paddingVertical: 6,
+            marginTop: 10,
+          }}
+        >
+          <Text
+            style={{
+              color: COLORS.primary,
+              fontSize: 9,
+              fontWeight: "900",
+            }}
+          >
+            {getPriceTypeLabel(item.priceType)} · PER {item.unit.toUpperCase()}
+          </Text>
+        </View>
+
+        {/* LATEST PRICE */}
+
+        <View
+          style={{
+            flexDirection: "row",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginTop: 17,
+          }}
+        >
+          <View>
+            <Text
+              style={{
+                color: COLORS.muted,
+                fontSize: 9,
+                fontWeight: "800",
+              }}
+            >
+              LATEST MEDIAN PRICE
+            </Text>
+
+            <Text
+              style={{
+                color: COLORS.primary,
+                fontSize: 24,
+                fontWeight: "900",
+                marginTop: 5,
+              }}
+            >
+              {formatMoney(latestPoint.median)}
+            </Text>
+
+            <Text
+              style={{
+                color: COLORS.muted,
+                fontSize: 10,
+                marginTop: 3,
+              }}
+            >
+              {formatDate(latestPoint.date)}
+            </Text>
+          </View>
+
+          <View
+            style={{
+              backgroundColor: COLORS.background,
+              borderRadius: 13,
+              padding: 11,
+              alignItems: "center",
+              minWidth: 105,
+            }}
+          >
+            <Text
+              style={{
+                color: COLORS.muted,
+                fontSize: 8,
+                fontWeight: "900",
+              }}
+            >
+              PRICE MOVEMENT
+            </Text>
+
+            <Text
+              style={{
+                color: trendColor,
+                fontSize: 19,
+                fontWeight: "900",
+                marginTop: 5,
+              }}
+            >
+              {change === null
+                ? "—"
+                : `${change > 0 ? "+" : ""}${change.toFixed(1)}%`}
+            </Text>
+
+            <Text
+              style={{
+                color: trendColor,
+                fontSize: 8,
+                fontWeight: "900",
+                marginTop: 3,
+                textAlign: "center",
+              }}
+            >
+              {trendLabel}
+            </Text>
+          </View>
+        </View>
+
+        {/* PRICE MOVEMENT CHART */}
+
+        <View
+          style={{
+            marginTop: 20,
+            paddingTop: 13,
+            borderTopWidth: 1,
+            borderTopColor: COLORS.border,
+          }}
+        >
+          <Text
+            style={{
+              color: COLORS.text,
+              fontSize: 11,
+              fontWeight: "900",
+              marginBottom: 13,
+            }}
+          >
+            PRICE MOVEMENT
+          </Text>
+
+          {item.points.length >= 2 ? (
+            <>
+              <View
+                style={{
+                  height: 115,
+                  flexDirection: "row",
+                  alignItems: "flex-end",
+                  justifyContent: "space-around",
+                }}
+              >
+                {chartPoints.map((point) => {
+                  const barHeight = Math.max(
+                    8,
+                    (point.median / maximumPrice) * 88
+                  );
+
+                  const isLatest =
+                    point.date === latestPoint.date;
+
+                  return (
+                    <View
+                      key={point.date}
+                      style={{
+                        flex: 1,
+                        alignItems: "center",
+                        justifyContent: "flex-end",
+                      }}
+                    >
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          color: COLORS.muted,
+                          fontSize: 8,
+                          marginBottom: 5,
+                        }}
+                      >
+                        {formatMoney(point.median)
+                          .replace("GH₵", "")}
+                      </Text>
+
+                      <View
+                        style={{
+                          width: "58%",
+                          maxWidth: 30,
+                          height: barHeight,
+                          backgroundColor: isLatest
+                            ? COLORS.gold
+                            : COLORS.primary,
+                          borderTopLeftRadius: 5,
+                          borderTopRightRadius: 5,
+                        }}
+                      />
+                    </View>
+                  );
+                })}
+              </View>
+
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-around",
+                  marginTop: 8,
+                }}
+              >
+                {chartPoints.map((point) => (
+                  <Text
+                    key={point.date}
+                    style={{
+                      flex: 1,
+                      color: COLORS.muted,
+                      fontSize: 8,
+                      textAlign: "center",
+                    }}
+                  >
+                    {new Date(
+                      `${point.date}T00:00:00`
+                    ).toLocaleDateString("en-GB", {
+                      day: "numeric",
+                      month: "short",
+                    })}
+                  </Text>
+                ))}
+              </View>
+            </>
+          ) : (
+            <Text
+              style={{
+                color: COLORS.muted,
+                fontSize: 11,
+                lineHeight: 18,
+              }}
+            >
+              More reports on different dates are needed before
+              a price movement chart can be displayed.
+            </Text>
+          )}
+        </View>
+
+        {/* COMPARISON DETAILS */}
+
+        <View
+          style={{
+            flexDirection: "row",
+            borderTopWidth: 1,
+            borderTopColor: COLORS.border,
+            marginTop: 15,
+            paddingTop: 12,
+          }}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: COLORS.muted, fontSize: 8 }}>
+              EARLIEST MEDIAN
+            </Text>
+
+            <Text
+              style={{
+                color: COLORS.text,
+                fontSize: 12,
+                fontWeight: "900",
+                marginTop: 5,
+              }}
+            >
+              {formatMoney(firstPoint.median)}
+            </Text>
+
+            <Text
+              style={{
+                color: COLORS.muted,
+                fontSize: 9,
+                marginTop: 3,
+              }}
+            >
+              {formatDate(firstPoint.date)}
+            </Text>
+          </View>
+
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: COLORS.muted, fontSize: 8 }}>
+              PRICE OBSERVATIONS
+            </Text>
+
+            <Text
+              style={{
+                color: COLORS.text,
+                fontSize: 12,
+                fontWeight: "900",
+                marginTop: 5,
+              }}
+            >
+              {item.totalReports}
+            </Text>
+          </View>
+
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: COLORS.muted, fontSize: 8 }}>
+              REPORTING DAYS
+            </Text>
+
+            <Text
+              style={{
+                color: COLORS.text,
+                fontSize: 12,
+                fontWeight: "900",
+                marginTop: 5,
+              }}
+            >
+              {item.points.length}
+            </Text>
+          </View>
+        </View>
+      </View>
+    );
+  };
+
+  // ======================================================
   // PRICE CARD
   // ======================================================
 
@@ -791,7 +1632,6 @@ export default function FarmMarketPricesScreen() {
     if (!commodity || !market) return null;
 
     const isMyReport = item.submitted_by === currentUserId;
-    const isFlagged = item.status === "flagged";
 
     return (
       <View
@@ -802,7 +1642,7 @@ export default function FarmMarketPricesScreen() {
           padding: 16,
           marginBottom: 12,
           borderWidth: 1,
-          borderColor: isFlagged ? "#F0C78C" : COLORS.border,
+          borderColor: COLORS.border,
         }}
       >
         <View
@@ -846,9 +1686,7 @@ export default function FarmMarketPricesScreen() {
 
           <View
             style={{
-              backgroundColor: isFlagged
-                ? COLORS.orange
-                : COLORS.lightGreen,
+              backgroundColor: COLORS.lightGreen,
               borderRadius: 10,
               paddingHorizontal: 9,
               paddingVertical: 6,
@@ -856,12 +1694,12 @@ export default function FarmMarketPricesScreen() {
           >
             <Text
               style={{
-                color: isFlagged ? "#96630D" : COLORS.primary,
+                color: COLORS.primary,
                 fontSize: 9,
                 fontWeight: "900",
               }}
             >
-              {isFlagged ? "FLAGGED" : "FARMER REPORTED"}
+              FARMER REPORTED
             </Text>
           </View>
         </View>
@@ -974,28 +1812,6 @@ export default function FarmMarketPricesScreen() {
           >
             Note: {item.notes}
           </Text>
-        )}
-
-        {isFlagged && (
-          <View
-            style={{
-              backgroundColor: COLORS.orange,
-              padding: 10,
-              borderRadius: 10,
-              marginTop: 12,
-            }}
-          >
-            <Text
-              style={{
-                color: "#96630D",
-                fontSize: 10,
-                lineHeight: 16,
-              }}
-            >
-              This report has been flagged for review. Please confirm
-              the price with the farmer before making a transaction.
-            </Text>
-          </View>
         )}
 
         {isMyReport && (
@@ -1231,107 +2047,58 @@ export default function FarmMarketPricesScreen() {
               marginBottom: 22,
             }}
           >
-            <View
-              style={{
-                flex: 1,
-                backgroundColor: COLORS.white,
-                borderRadius: 17,
-                padding: 14,
-                marginRight: 8,
-                borderWidth: 1,
-                borderColor: COLORS.border,
-              }}
-            >
-              <Text style={{ fontSize: 20 }}>🌾</Text>
-              <Text
+            {[
+              {
+                icon: "🌾",
+                value: commodities.length,
+                label: "COMMODITIES",
+              },
+              {
+                icon: "📍",
+                value: regions.length,
+                label: "REGIONS",
+              },
+              {
+                icon: "📈",
+                value: filteredPrices.length,
+                label: "PRICE REPORTS",
+              },
+            ].map((item) => (
+              <View
+                key={item.label}
                 style={{
-                  color: COLORS.text,
-                  fontSize: 22,
-                  fontWeight: "900",
-                  marginTop: 7,
+                  flex: 1,
+                  backgroundColor: COLORS.white,
+                  borderRadius: 17,
+                  padding: 14,
+                  marginHorizontal: 4,
+                  borderWidth: 1,
+                  borderColor: COLORS.border,
                 }}
               >
-                {commodities.length}
-              </Text>
-              <Text
-                style={{
-                  color: COLORS.muted,
-                  fontSize: 10,
-                  fontWeight: "700",
-                  marginTop: 3,
-                }}
-              >
-                COMMODITIES
-              </Text>
-            </View>
-
-            <View
-              style={{
-                flex: 1,
-                backgroundColor: COLORS.white,
-                borderRadius: 17,
-                padding: 14,
-                marginHorizontal: 4,
-                borderWidth: 1,
-                borderColor: COLORS.border,
-              }}
-            >
-              <Text style={{ fontSize: 20 }}>📍</Text>
-              <Text
-                style={{
-                  color: COLORS.text,
-                  fontSize: 22,
-                  fontWeight: "900",
-                  marginTop: 7,
-                }}
-              >
-                {regions.length}
-              </Text>
-              <Text
-                style={{
-                  color: COLORS.muted,
-                  fontSize: 10,
-                  fontWeight: "700",
-                  marginTop: 3,
-                }}
-              >
-                REGIONS
-              </Text>
-            </View>
-
-            <View
-              style={{
-                flex: 1,
-                backgroundColor: COLORS.white,
-                borderRadius: 17,
-                padding: 14,
-                marginLeft: 8,
-                borderWidth: 1,
-                borderColor: COLORS.border,
-              }}
-            >
-              <Text style={{ fontSize: 20 }}>📈</Text>
-              <Text
-                style={{
-                  color: COLORS.text,
-                  fontSize: 22,
-                  fontWeight: "900",
-                  marginTop: 7,
-                }}
-              >
-                {filteredPrices.length}
-              </Text>
-              <Text
-                style={{
-                  color: COLORS.muted,
-                  fontSize: 10,
-                  fontWeight: "700",
-                  marginTop: 3,
-                }}
-              >
-                PRICE REPORTS
-              </Text>
-            </View>
+                <Text style={{ fontSize: 20 }}>{item.icon}</Text>
+                <Text
+                  style={{
+                    color: COLORS.text,
+                    fontSize: 22,
+                    fontWeight: "900",
+                    marginTop: 7,
+                  }}
+                >
+                  {item.value}
+                </Text>
+                <Text
+                  style={{
+                    color: COLORS.muted,
+                    fontSize: 9,
+                    fontWeight: "700",
+                    marginTop: 3,
+                  }}
+                >
+                  {item.label}
+                </Text>
+              </View>
+            ))}
           </View>
 
           {/* MY REPORTS */}
@@ -1383,33 +2150,14 @@ export default function FarmMarketPricesScreen() {
 
           {/* COMMODITY SEARCH */}
 
-          <Text
-            style={{
-              color: COLORS.text,
-              fontSize: 18,
-              fontWeight: "900",
-              marginBottom: 11,
-            }}
-          >
-            Find Commodity
-          </Text>
+          <Text style={sectionTitle}>Find Commodity</Text>
 
           <TextInput
             value={commoditySearch}
             onChangeText={setCommoditySearch}
             placeholder="Search maize, rice, tomatoes..."
             placeholderTextColor="#9AA69C"
-            style={{
-              backgroundColor: COLORS.white,
-              borderWidth: 1,
-              borderColor: COLORS.border,
-              borderRadius: 14,
-              paddingHorizontal: 15,
-              height: 49,
-              color: COLORS.text,
-              marginBottom: 12,
-              fontSize: 13,
-            }}
+            style={searchInput}
           />
 
           <ScrollView
@@ -1434,16 +2182,7 @@ export default function FarmMarketPricesScreen() {
 
           {/* REGION FILTER */}
 
-          <Text
-            style={{
-              color: COLORS.text,
-              fontSize: 18,
-              fontWeight: "900",
-              marginBottom: 11,
-            }}
-          >
-            Select Region
-          </Text>
+          <Text style={sectionTitle}>Select Region</Text>
 
           <ScrollView
             horizontal
@@ -1467,16 +2206,7 @@ export default function FarmMarketPricesScreen() {
 
           {/* MARKET FILTER */}
 
-          <Text
-            style={{
-              color: COLORS.text,
-              fontSize: 18,
-              fontWeight: "900",
-              marginBottom: 11,
-            }}
-          >
-            Select Market
-          </Text>
+          <Text style={sectionTitle}>Select Market</Text>
 
           <ScrollView
             horizontal
@@ -1500,16 +2230,7 @@ export default function FarmMarketPricesScreen() {
 
           {/* PRICE TYPE FILTER */}
 
-          <Text
-            style={{
-              color: COLORS.text,
-              fontSize: 18,
-              fontWeight: "900",
-              marginBottom: 11,
-            }}
-          >
-            Price Category
-          </Text>
+          <Text style={sectionTitle}>Price Category</Text>
 
           <View
             style={{
@@ -1531,6 +2252,434 @@ export default function FarmMarketPricesScreen() {
                 () => setSelectedPriceType(type.value)
               )
             )}
+          </View>
+
+          {/* =================================================
+              MARKET-TO-MARKET PRICE COMPARISON
+          ================================================= */}
+
+          <View
+            style={{
+              backgroundColor: COLORS.primaryDark,
+              borderRadius: 19,
+              padding: 17,
+              marginBottom: 21,
+            }}
+          >
+            <Text
+              style={{
+                color: "#D9B45B",
+                fontSize: 9,
+                fontWeight: "900",
+                letterSpacing: 1.4,
+              }}
+            >
+              NASARA MARKET INTELLIGENCE
+            </Text>
+
+            <Text
+              style={{
+                color: COLORS.white,
+                fontSize: 21,
+                fontWeight: "900",
+                marginTop: 7,
+              }}
+            >
+              Compare Market Prices
+            </Text>
+
+            <Text
+              style={{
+                color: "#D5EBDD",
+                fontSize: 11,
+                lineHeight: 18,
+                marginTop: 6,
+              }}
+            >
+              Compare farmer-reported prices across different
+              markets to understand where a commodity is being
+              reported at lower or higher prices.
+            </Text>
+
+            {!selectedCommodity ? (
+              <View
+                style={{
+                  backgroundColor: "rgba(255,255,255,0.10)",
+                  borderRadius: 13,
+                  padding: 14,
+                  marginTop: 15,
+                }}
+              >
+                <Text
+                  style={{
+                    color: COLORS.white,
+                    fontSize: 12,
+                    fontWeight: "800",
+                  }}
+                >
+                  Select a commodity above to compare markets.
+                </Text>
+
+                <Text
+                  style={{
+                    color: "#D5EBDD",
+                    fontSize: 10,
+                    marginTop: 5,
+                  }}
+                >
+                  For example, select maize, rice or groundnuts.
+                </Text>
+              </View>
+            ) : comparisonGroups.length === 0 ? (
+              <View
+                style={{
+                  backgroundColor: "rgba(255,255,255,0.10)",
+                  borderRadius: 13,
+                  padding: 14,
+                  marginTop: 15,
+                }}
+              >
+                <Text
+                  style={{
+                    color: COLORS.white,
+                    fontSize: 12,
+                    fontWeight: "800",
+                  }}
+                >
+                  Not enough market reports yet.
+                </Text>
+
+                <Text
+                  style={{
+                    color: "#D5EBDD",
+                    fontSize: 10,
+                    lineHeight: 16,
+                    marginTop: 5,
+                  }}
+                >
+                  Farmer reports for this commodity will appear
+                  here as they become available.
+                </Text>
+              </View>
+            ) : (
+              <View style={{ marginTop: 16 }}>
+                <View
+                  style={{
+                    backgroundColor: "rgba(255,255,255,0.10)",
+                    borderRadius: 12,
+                    padding: 12,
+                    marginBottom: 14,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: COLORS.white,
+                      fontSize: 12,
+                      fontWeight: "900",
+                    }}
+                  >
+                    {commodities.find(
+                      (item) => item.id === selectedCommodity
+                    )?.name}
+                  </Text>
+
+                  <Text
+                    style={{
+                      color: "#D5EBDD",
+                      fontSize: 10,
+                      marginTop: 4,
+                    }}
+                  >
+                    {selectedPriceType === "all"
+                      ? "All price categories"
+                      : getPriceTypeLabel(selectedPriceType)}
+                    {" · "}
+                    {selectedRegion
+                      ? regions.find(
+                          (item) => item.id === selectedRegion
+                        )?.region_name
+                      : "All Ghana"}
+                  </Text>
+                </View>
+
+                {comparisonUnitGroups.map((group) => (
+                  <View key={group.unit} style={{ marginBottom: 13 }}>
+                    <Text
+                      style={{
+                        color: "#E5C778",
+                        fontSize: 11,
+                        fontWeight: "900",
+                        marginBottom: 9,
+                      }}
+                    >
+                      COMPARISON PER {group.unit.toUpperCase()}
+                    </Text>
+
+                    {group.items.map((item, index) =>
+                      renderComparisonCard(item, index)
+                    )}
+                  </View>
+                ))}
+
+                <Text
+                  style={{
+                    color: "#D5EBDD",
+                    fontSize: 10,
+                    lineHeight: 16,
+                    marginTop: 2,
+                  }}
+                >
+                  Markets are ranked by median reported price,
+                  lowest first. Each comparison uses the same
+                  commodity and unit. More reports can provide
+                  a more representative picture of the market.
+                </Text>
+              </View>
+            )}
+          </View>
+          {/* =================================================
+              NASARA PRICE TREND ANALYSIS
+          ================================================= */}
+
+          <View
+            style={{
+              backgroundColor: COLORS.primaryDark,
+              borderRadius: 20,
+              padding: 17,
+              marginBottom: 21,
+            }}
+          >
+            <Text
+              style={{
+                color: "#D9B45B",
+                fontSize: 9,
+                fontWeight: "900",
+                letterSpacing: 1.3,
+              }}
+            >
+              NASARA MARKET INTELLIGENCE
+            </Text>
+
+            <Text
+              style={{
+                color: COLORS.white,
+                fontSize: 21,
+                fontWeight: "900",
+                marginTop: 7,
+              }}
+            >
+              Price Trend Analysis
+            </Text>
+
+            <Text
+              style={{
+                color: "#D5EBDD",
+                fontSize: 11,
+                lineHeight: 18,
+                marginTop: 6,
+              }}
+            >
+              Understand how farmer-reported commodity prices
+              have moved over the selected period.
+            </Text>
+
+            {/* PERIOD SELECTOR */}
+
+            <Text
+              style={{
+                color: COLORS.white,
+                fontSize: 10,
+                fontWeight: "900",
+                marginTop: 19,
+                marginBottom: 10,
+              }}
+            >
+              SELECT ANALYSIS PERIOD
+            </Text>
+
+            <View
+              style={{
+                flexDirection: "row",
+              }}
+            >
+              {([7, 30, 90] as const).map((days) => (
+                <TouchableOpacity
+                  key={days}
+                  activeOpacity={0.85}
+                  onPress={() => setTrendDays(days)}
+                  style={{
+                    flex: 1,
+                    backgroundColor:
+                      trendDays === days
+                        ? COLORS.gold
+                        : "rgba(255,255,255,0.12)",
+                    borderRadius: 11,
+                    paddingVertical: 12,
+                    alignItems: "center",
+                    marginRight: days === 90 ? 0 : 9,
+                    borderWidth: 1,
+                    borderColor:
+                      trendDays === days
+                        ? COLORS.gold
+                        : "rgba(255,255,255,0.18)",
+                  }}
+                >
+                  <Text
+                    style={{
+                      color:
+                        trendDays === days
+                          ? COLORS.primaryDark
+                          : COLORS.white,
+                      fontSize: 15,
+                      fontWeight: "900",
+                    }}
+                  >
+                    {days}D
+                  </Text>
+
+                  <Text
+                    style={{
+                      color:
+                        trendDays === days
+                          ? COLORS.primaryDark
+                          : "#D5EBDD",
+                      fontSize: 8,
+                      fontWeight: "800",
+                      marginTop: 3,
+                    }}
+                  >
+                    {days === 7
+                      ? "WEEKLY"
+                      : days === 30
+                        ? "MONTHLY"
+                        : "QUARTERLY"}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {/* TREND RESULTS */}
+
+            <View style={{ marginTop: 18 }}>
+              {!selectedCommodity ? (
+                <View
+                  style={{
+                    backgroundColor: "rgba(255,255,255,0.10)",
+                    padding: 14,
+                    borderRadius: 13,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: COLORS.white,
+                      fontSize: 12,
+                      fontWeight: "900",
+                    }}
+                  >
+                    Select a commodity to view its price trend.
+                  </Text>
+
+                  <Text
+                    style={{
+                      color: "#D5EBDD",
+                      fontSize: 10,
+                      lineHeight: 16,
+                      marginTop: 5,
+                    }}
+                  >
+                    Choose maize, rice, groundnuts or another
+                    commodity using the filter above.
+                  </Text>
+                </View>
+              ) : priceTrendGroups.length === 0 ? (
+                <View
+                  style={{
+                    backgroundColor: "rgba(255,255,255,0.10)",
+                    padding: 14,
+                    borderRadius: 13,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: COLORS.white,
+                      fontSize: 12,
+                      fontWeight: "900",
+                    }}
+                  >
+                    No reports found for this period.
+                  </Text>
+
+                  <Text
+                    style={{
+                      color: "#D5EBDD",
+                      fontSize: 10,
+                      lineHeight: 17,
+                      marginTop: 5,
+                    }}
+                  >
+                    Try another period or change your region,
+                    market or price category filters.
+                  </Text>
+                </View>
+              ) : (
+                <>
+                  <View
+                    style={{
+                      backgroundColor: "rgba(255,255,255,0.10)",
+                      padding: 12,
+                      borderRadius: 12,
+                      marginBottom: 14,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: COLORS.white,
+                        fontSize: 12,
+                        fontWeight: "900",
+                      }}
+                    >
+                      {commodities.find(
+                        (item) => item.id === selectedCommodity
+                      )?.name}
+                    </Text>
+
+                    <Text
+                      style={{
+                        color: "#D5EBDD",
+                        fontSize: 10,
+                        marginTop: 5,
+                      }}
+                    >
+                      Last {trendDays} days ·{" "}
+                      {selectedRegion
+                        ? regions.find(
+                            (item) => item.id === selectedRegion
+                          )?.region_name
+                        : "All Ghana"}
+                    </Text>
+                  </View>
+
+                  {priceTrendGroups.map((item) =>
+                    renderPriceTrendCard(item)
+                  )}
+                </>
+              )}
+            </View>
+
+            <Text
+              style={{
+                color: "#D5EBDD",
+                fontSize: 9,
+                lineHeight: 15,
+                marginTop: 7,
+              }}
+            >
+              Trend calculations use daily median prices.
+              Each chart keeps its market, price category and
+              measurement unit separate. Percentage movement
+              compares the earliest and latest reporting days
+              within the selected period.
+            </Text>
           </View>
 
           {/* PRICE REPORT SUMMARY */}
@@ -1744,12 +2893,132 @@ export default function FarmMarketPricesScreen() {
               observations at the stated location and date. They
               are not guaranteed transaction prices. Confirm the
               current price, quantity and product quality before
-              trading. Flagged reports should be independently
-              confirmed.
+              trading. Market comparisons are based on available
+              reports and are not guaranteed buying or selling prices.
             </Text>
           </View>
         </View>
       </ScrollView>
+
+      {/* =====================================================
+    WITHDRAW CONFIRMATION MODAL
+===================================================== */}
+
+<Modal
+  visible={withdrawConfirmVisible}
+  transparent
+  animationType="fade"
+  onRequestClose={() => {
+    if (withdrawing) return;
+
+    setWithdrawConfirmVisible(false);
+    setReportToWithdraw(null);
+  }}
+>
+  <View
+    style={{
+      flex: 1,
+      backgroundColor: "rgba(0,0,0,0.55)",
+      justifyContent: "center",
+      alignItems: "center",
+      padding: 25,
+    }}
+  >
+    <View
+      style={{
+        width: "100%",
+        maxWidth: 380,
+        backgroundColor: COLORS.white,
+        borderRadius: 20,
+        padding: 22,
+      }}
+    >
+      <Text
+        style={{
+          color: COLORS.text,
+          fontSize: 19,
+          fontWeight: "900",
+        }}
+      >
+        Withdraw price report?
+      </Text>
+
+      <Text
+        style={{
+          color: COLORS.muted,
+          fontSize: 13,
+          lineHeight: 21,
+          marginTop: 10,
+        }}
+      >
+        This report will no longer appear in public market
+        price results. You can cancel if you do not want
+        to proceed.
+      </Text>
+
+      <View
+        style={{
+          flexDirection: "row",
+          marginTop: 23,
+        }}
+      >
+        <TouchableOpacity
+          disabled={withdrawing}
+          onPress={() => {
+            setWithdrawConfirmVisible(false);
+            setReportToWithdraw(null);
+          }}
+          style={{
+            flex: 1,
+            backgroundColor: COLORS.lightGreen,
+            paddingVertical: 14,
+            borderRadius: 12,
+            alignItems: "center",
+            marginRight: 9,
+            opacity: withdrawing ? 0.5 : 1,
+          }}
+        >
+          <Text
+            style={{
+              color: COLORS.primary,
+              fontSize: 12,
+              fontWeight: "900",
+            }}
+          >
+            CANCEL
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          disabled={withdrawing}
+          onPress={confirmWithdrawReport}
+          style={{
+            flex: 1,
+            backgroundColor: COLORS.red,
+            paddingVertical: 14,
+            borderRadius: 12,
+            alignItems: "center",
+            opacity: withdrawing ? 0.6 : 1,
+          }}
+        >
+          {withdrawing ? (
+            <ActivityIndicator color={COLORS.white} />
+          ) : (
+            <Text
+              style={{
+                color: COLORS.white,
+                fontSize: 12,
+                fontWeight: "900",
+              }}
+            >
+              WITHDRAW
+            </Text>
+          )}
+        </TouchableOpacity>
+      </View>
+    </View>
+  </View>
+</Modal>
 
       {/* =====================================================
           SUBMIT / EDIT PRICE MODAL
@@ -2036,8 +3305,7 @@ export default function FarmMarketPricesScreen() {
                   paddingTop: 13,
                 }}
               />
-
-              {/* PUBLICATION NOTICE */}
+                {/* PUBLICATION NOTICE */}
 
               <View
                 style={{
@@ -2114,6 +3382,25 @@ export default function FarmMarketPricesScreen() {
 // ======================================================
 // FORM STYLES
 // ======================================================
+
+const sectionTitle = {
+  color: COLORS.text,
+  fontSize: 18,
+  fontWeight: "900" as const,
+  marginBottom: 11,
+};
+
+const searchInput = {
+  backgroundColor: COLORS.white,
+  borderWidth: 1,
+  borderColor: COLORS.border,
+  borderRadius: 14,
+  paddingHorizontal: 15,
+  height: 49,
+  color: COLORS.text,
+  marginBottom: 12,
+  fontSize: 13,
+};
 
 const fieldLabel = {
   color: COLORS.text,
