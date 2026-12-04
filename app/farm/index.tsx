@@ -943,7 +943,178 @@ setFarms(enriched);
                 <Text style={{ fontSize: 35 }}>🚜</Text>
               </View>
             </View>
+            {/* =================================================
+                📊 NASARA AGRICULTURAL MARKET INTELLIGENCE
+            ================================================= */}
 
+            <TouchableOpacity
+              activeOpacity={0.9}
+              onPress={() =>
+                router.push("/farm/market-prices" as any)
+              }
+              style={{
+                backgroundColor: COLORS.white,
+                borderRadius: 22,
+                padding: 18,
+                marginBottom: 23,
+                borderWidth: 1,
+                borderColor: COLORS.border,
+                overflow: "hidden",
+              }}
+            >
+              {/* TOP SECTION */}
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                <View style={{ flex: 1, paddingRight: 10 }}>
+                  <View
+                    style={{
+                      alignSelf: "flex-start",
+                      backgroundColor: "#FFF4DB",
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderRadius: 20,
+                      marginBottom: 12,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: "#A56A08",
+                        fontSize: 10,
+                        fontWeight: "900",
+                        letterSpacing: 0.8,
+                      }}
+                    >
+                      NASARA MARKET INTELLIGENCE
+                    </Text>
+                  </View>
+
+                  <Text
+                    style={{
+                      fontSize: 21,
+                      fontWeight: "900",
+                      color: COLORS.text,
+                      lineHeight: 27,
+                    }}
+                  >
+                    Agricultural{"\n"}Market Prices
+                  </Text>
+
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      color: COLORS.muted,
+                      lineHeight: 19,
+                      marginTop: 9,
+                    }}
+                  >
+                    Discover commodity prices, compare markets
+                    and follow agricultural price movements
+                    across Ghana.
+                  </Text>
+
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      marginTop: 15,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: COLORS.primary,
+                        fontSize: 13,
+                        fontWeight: "900",
+                      }}
+                    >
+                      Explore Market Prices
+                    </Text>
+
+                    <Text
+                      style={{
+                        color: COLORS.primary,
+                        fontSize: 17,
+                        fontWeight: "900",
+                        marginLeft: 7,
+                      }}
+                    >
+                      →
+                    </Text>
+                  </View>
+                </View>
+
+                {/* MARKET ICON */}
+                <View
+                  style={{
+                    width: 82,
+                    height: 90,
+                    borderRadius: 23,
+                    backgroundColor: COLORS.lightGreen,
+                    justifyContent: "center",
+                    alignItems: "center",
+                  }}
+                >
+                  <Text style={{ fontSize: 43 }}>📊</Text>
+                  <Text
+                    style={{
+                      fontSize: 9,
+                      fontWeight: "900",
+                      color: COLORS.primary,
+                      marginTop: 3,
+                    }}
+                  >
+                    GHANA
+                  </Text>
+                </View>
+              </View>
+
+              {/* BOTTOM FEATURES */}
+              <View
+                style={{
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  borderTopWidth: 1,
+                  borderTopColor: COLORS.border,
+                  marginTop: 17,
+                  paddingTop: 13,
+                  gap: 13,
+                }}
+              >
+                <Text
+                  style={{
+                    color: COLORS.muted,
+                    fontSize: 10,
+                    fontWeight: "700",
+                  }}
+                >
+                  🌾 Commodity Prices
+                </Text>
+
+                <Text
+                  style={{
+                    color: COLORS.muted,
+                    fontSize: 10,
+                    fontWeight: "700",
+                  }}
+                >
+                  📍 Market Comparison
+                </Text>
+
+                <Text
+                  style={{
+                    color: COLORS.muted,
+                    fontSize: 10,
+                    fontWeight: "700",
+                  }}
+                >
+                  📈 Price Trends
+                </Text>
+              </View>
+            </TouchableOpacity>
             {/* 📢 SPONSORED FARMS */}
             {ads.length > 0 && (
               <View style={{ marginBottom: 23 }}>

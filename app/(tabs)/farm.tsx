@@ -306,7 +306,72 @@ export default function FarmTab() {
             </View>
           </TouchableOpacity>
         </View>
+          {/* ============================================= */}
+        {/* MARKET PRICES */}
+        {/* ============================================= */}
 
+        <View style={styles.ordersSection}>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => navigate("/farm/market-prices")}
+            style={styles.ordersCard}
+          >
+            <View
+              style={[
+                styles.ordersIcon,
+                { backgroundColor: "#E8F5EC" },
+              ]}
+            >
+              <Text style={styles.ordersEmoji}>📊</Text>
+            </View>
+
+            <View style={styles.ordersTextContainer}>
+              <Text
+                style={[
+                  styles.ordersEyebrow,
+                  { color: "#16834A" },
+                ]}
+              >
+                FARMER-REPORTED MARKET INFORMATION
+              </Text>
+
+              <Text style={styles.ordersTitle}>
+                Market Prices
+              </Text>
+
+              <Text style={styles.ordersDescription}>
+                Check produce prices across markets, compare
+                farm-gate, wholesale and retail prices, and
+                submit your own market price reports.
+              </Text>
+
+              <Text
+                style={[
+                  styles.ordersLink,
+                  { color: "#16834A" },
+                ]}
+              >
+                EXPLORE MARKET PRICES →
+              </Text>
+            </View>
+
+            <View
+              style={[
+                styles.ordersArrowBox,
+                { backgroundColor: "#E8F5EC" },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.ordersArrow,
+                  { color: "#16834A" },
+                ]}
+              >
+                ›
+              </Text>
+            </View>
+          </TouchableOpacity>
+        </View>
         {/* ============================================= */}
         {/* FARM MANAGEMENT - ONE SECTION ONLY */}
         {/* ============================================= */}

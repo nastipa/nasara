@@ -37,41 +37,115 @@ const GREEN = "#07865B";
 const RED = "#DC2626";
 
 // =====================================================
-// CATEGORIES
+// CROSS-PLATFORM MESSAGE HELPER
 // =====================================================
 
-const FARM_CATEGORIES = [
-  "All",
-  "Crops",
-  "Livestock",
-  "Poultry",
-  "Fish",
-  "Seeds",
-  "Fertilizer",
-  "Pesticides",
-  "Farm Tools",
-  "Farm Equipment",
-  "Animal Feed",
-  "Veterinary Products",
-  "Farm Services",
-];
-
-const CATEGORY_ICONS: Record<string, string> = {
-  All: "🌾",
-  Crops: "🌽",
-  Livestock: "🐄",
-  Poultry: "🐔",
-  Fish: "🐟",
-  Seeds: "🌱",
-  Fertilizer: "🧪",
-  Pesticides: "🛡️",
-  "Farm Tools": "🔧",
-  "Farm Equipment": "🚜",
-  "Animal Feed": "🌿",
-  "Veterinary Products": "🩺",
-  "Farm Services": "👨🏾‍🌾",
+type MessageButton = {
+  text: string;
+  onPress?: () => void;
+  style?: "default" | "cancel" | "destructive";
 };
 
+const showMessage = (
+  title: string,
+  message?: string,
+  buttons?: MessageButton[]
+) => {
+  if (Platform.OS === "web") {
+    if (typeof window !== "undefined") {
+      if (buttons && buttons.length > 0) {
+        const confirmed = window.confirm(
+          `${title}\n\n${message || ""}`
+        );
+
+        if (confirmed) {
+          const actionButton = buttons.find(
+            (button) => button.style !== "cancel"
+          );
+
+          actionButton?.onPress?.();
+        }
+      } else {
+        window.alert(
+          message ? `${title}\n\n${message}` : title
+        );
+      }
+    }
+
+    return;
+  }
+
+  Alert.alert(title, message || "", buttons);
+};
+
+// =====================================================
+// LISTING TYPE FILTERS
+// =====================================================
+
+type ListingFilter = "all" | "produce" | "input" | "service";
+
+const LISTING_FILTERS: {
+  id: ListingFilter;
+  title: string;
+  icon: string;
+}[] = [
+  {
+    id: "all",
+    title: "All",
+    icon: "🌾",
+  },
+  {
+    id: "produce",
+    title: "Farm Produce",
+    icon: "🥬",
+  },
+  {
+    id: "input",
+    title: "Farm Inputs",
+    icon: "🧑🏾‍🌾",
+  },
+  {
+    id: "service",
+    title: "Farm Services",
+    icon: "🚜",
+  },
+];
+
+// =====================================================
+// CATEGORY ICONS
+// =====================================================
+
+const CATEGORY_ICONS: Record<string, string> = {
+  "Cereals & Grains": "🌽",
+  "Roots & Tubers": "🥔",
+  "Legumes & Nuts": "🥜",
+  Vegetables: "🥬",
+  Fruits: "🍊",
+  "Cash & Industrial Crops": "🌱",
+  "Other Crops": "🌿",
+  Livestock: "🐄",
+  Poultry: "🐔",
+  "Fish & Aquaculture": "🐟",
+  "Processed Farm Products": "🧈",
+
+  "Seeds & Seedlings": "🌱",
+  "Fertilizers & Soil Products": "🧪",
+  "Crop Protection": "🛡️",
+  "Farm Tools": "🔧",
+  "Farm Machinery & Equipment": "🚜",
+  "Irrigation Equipment": "💧",
+  "Animal & Poultry Feed": "🌿",
+  "Veterinary Products": "🩺",
+  "Farm Packaging & Storage": "📦",
+  "Other Agricultural Supplies": "🧰",
+
+  "Land Preparation": "🚜",
+  "Crop Management": "🌱",
+  "Harvesting & Post-Harvest": "🌾",
+  "Animal Services": "🐄",
+  "Transport & Logistics": "🚚",
+  "Other Farm Services": "👨🏾‍🌾",
+};
 // =====================================================
 // TYPES
 // =====================================================
@@ -124,6 +198,50 @@ type MarketplaceProduct = FarmStock & {
   farmer_id?: string | null;
 };
 
+function getListingType(
+  product: FarmStock
+): "produce" | "input" | "service" {
+  const value = String(product.listing_type || "").toLowerCase();
+
+  // Respect explicitly selected listing types.
+  if (value === "input" || value === "service") {
+    return value;
+  }
+
+  const category = String(product.category || "").toLowerCase();
+
+  // Identify farm services.
+  if (category.includes("service")) {
+    return "service";
+  }
+
+  // Identify farm inputs, including older listings.
+  const inputKeywords = [
+    "seed",
+    "fertilizer",
+    "fertiliser",
+    "pesticide",
+    "agro chemical",
+    "crop protection",
+    "farm tool",
+    "farm equipment",
+    "farm implement",
+    "tractor",
+    "irrigation",
+    "animal feed",
+    "veterinary",
+    "machinery",
+    "packaging",
+    "storage",
+    "agricultural supplies",
+  ];
+
+  if (inputKeywords.some((word) => category.includes(word))) {
+    return "input";
+  }
+
+  return "produce";
+}
 // =====================================================
 // HELPERS
 // =====================================================
@@ -262,7 +380,11 @@ export default function FarmMarketplaceScreen() {
   const [refreshing, setRefreshing] = useState(false);
 
   const [search, setSearch] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState("All");
+
+const [selectedListingType, setSelectedListingType] =
+  useState<ListingFilter>("all");
+
+const [selectedCategory, setSelectedCategory] = useState("All");
 
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [chatLoadingId, setChatLoadingId] = useState<number | null>(null);
@@ -418,46 +540,75 @@ export default function FarmMarketplaceScreen() {
     setRefreshing(false);
   }, [fetchProducts, loadCurrentUser]);
 
-  // ---------------------------------------------------
-  // FILTER PRODUCTS
-  // ---------------------------------------------------
+ // ---------------------------------------------------
+// FILTER PRODUCTS BY LISTING TYPE AND CATEGORY
+// ---------------------------------------------------
 
-  const filteredProducts = useMemo(() => {
-    let result = [...products];
+const listingTypeProducts = useMemo(() => {
+  if (selectedListingType === "all") {
+    return products;
+  }
 
-    if (selectedCategory !== "All") {
-      result = result.filter(
-        (product) =>
-          String(product.category || "").toLowerCase() ===
-          selectedCategory.toLowerCase()
+  return products.filter(
+    (product) =>
+      getListingType(product) === selectedListingType
+  );
+}, [products, selectedListingType]);
+
+// Build categories from the listings currently selected.
+// This supports both the new catalogue and older records.
+const availableCategories = useMemo(() => {
+  const categories = Array.from(
+    new Set(
+      listingTypeProducts
+        .map((product) => String(product.category || "").trim())
+        .filter(Boolean)
+    )
+  );
+
+  return ["All", ...categories.sort((a, b) => a.localeCompare(b))];
+}, [listingTypeProducts]);
+
+const filteredProducts = useMemo(() => {
+  let result = [...listingTypeProducts];
+
+  if (selectedCategory !== "All") {
+    result = result.filter(
+      (product) =>
+        String(product.category || "").toLowerCase() ===
+        selectedCategory.toLowerCase()
+    );
+  }
+
+  const query = search.trim().toLowerCase();
+
+  if (query) {
+    result = result.filter((product) => {
+      const farmName = getFarmName(product.farm);
+      const location = getFarmLocation(product.farm);
+
+      return (
+        String(product.product_name || "")
+          .toLowerCase()
+          .includes(query) ||
+        String(product.category || "")
+          .toLowerCase()
+          .includes(query) ||
+        String(product.description || "")
+          .toLowerCase()
+          .includes(query) ||
+        farmName.toLowerCase().includes(query) ||
+        location.toLowerCase().includes(query)
       );
-    }
+    });
+  }
 
-    const query = search.trim().toLowerCase();
-
-    if (query) {
-      result = result.filter((product) => {
-        const farmName = getFarmName(product.farm);
-        const location = getFarmLocation(product.farm);
-
-        return (
-          String(product.product_name || "")
-            .toLowerCase()
-            .includes(query) ||
-          String(product.category || "")
-            .toLowerCase()
-            .includes(query) ||
-          String(product.description || "")
-            .toLowerCase()
-            .includes(query) ||
-          farmName.toLowerCase().includes(query) ||
-          location.toLowerCase().includes(query)
-        );
-      });
-    }
-
-    return result;
-  }, [products, selectedCategory, search]);
+  return result;
+}, [
+  listingTypeProducts,
+  selectedCategory,
+  search,
+]);
 
   // ---------------------------------------------------
   // OPEN PRODUCT
@@ -840,6 +991,75 @@ export default function FarmMarketplaceScreen() {
         )}
       </View>
 
+      {/* FARM MARKETPLACE LISTING TYPES */}
+
+<View style={styles.listingTypeHeading}>
+  <Text style={styles.listingTypeTitle}>
+    Explore Farm Marketplace
+  </Text>
+
+  <Text style={styles.listingTypeSubtitle}>
+    Choose what you want to discover
+  </Text>
+</View>
+
+<ScrollView
+  horizontal
+  showsHorizontalScrollIndicator={false}
+  style={styles.listingTypeScroll}
+  contentContainerStyle={styles.listingTypeContent}
+>
+  {LISTING_FILTERS.map((item) => {
+    const active = selectedListingType === item.id;
+
+    const count =
+      item.id === "all"
+        ? products.length
+        : products.filter(
+            (product) => getListingType(product) === item.id
+          ).length;
+
+    return (
+      <TouchableOpacity
+        key={item.id}
+        activeOpacity={0.85}
+        onPress={() => {
+          setSelectedListingType(item.id);
+          setSelectedCategory("All");
+        }}
+        style={[
+          styles.listingTypeButton,
+          active && styles.listingTypeButtonActive,
+        ]}
+      >
+        <Text style={styles.listingTypeIcon}>
+          {item.icon}
+        </Text>
+
+        <View>
+          <Text
+            style={[
+              styles.listingTypeButtonText,
+              active && styles.listingTypeButtonTextActive,
+            ]}
+          >
+            {item.title}
+          </Text>
+
+          <Text
+            style={[
+              styles.listingTypeCount,
+              active && styles.listingTypeCountActive,
+            ]}
+          >
+            {count} listings
+          </Text>
+        </View>
+      </TouchableOpacity>
+    );
+  })}
+</ScrollView>
+
       {/* CATEGORY HEADING */}
       <View style={styles.categoryHeading}>
         <View>
@@ -848,7 +1068,7 @@ export default function FarmMarketplaceScreen() {
           </Text>
 
           <Text style={styles.sectionSubtitle}>
-            Find exactly what your farm needs
+           Filter listings by product category
           </Text>
         </View>
 
@@ -862,7 +1082,7 @@ export default function FarmMarketplaceScreen() {
         style={styles.categoryScroll}
         contentContainerStyle={styles.categoryContent}
       >
-        {FARM_CATEGORIES.map((category) => {
+        {availableCategories.map((category) => {
           const active = selectedCategory === category;
 
           return (
@@ -905,8 +1125,8 @@ export default function FarmMarketplaceScreen() {
           </Text>
 
           <Text style={styles.feedSubtitle}>
-            {filteredProducts.length} product
-            {filteredProducts.length === 1 ? "" : "s"} available
+           {filteredProducts.length} listing
+{filteredProducts.length === 1 ? "" : "s"} available
           </Text>
         </View>
 
@@ -2109,4 +2329,75 @@ ordersHeaderText: {
   fontSize: 9,
   fontWeight: "900",
 },
+// LISTING TYPE SELECTOR
+
+  listingTypeHeading: {
+    marginBottom: 9,
+    marginTop: 3,
+  },
+
+  listingTypeTitle: {
+    color: NAVY,
+    fontSize: 14,
+    fontWeight: "900",
+  },
+
+  listingTypeSubtitle: {
+    color: MUTED,
+    fontSize: 9,
+    marginTop: 3,
+  },
+
+  listingTypeScroll: {
+    marginHorizontal: -14,
+    marginBottom: 15,
+  },
+
+  listingTypeContent: {
+    paddingHorizontal: 14,
+    paddingRight: 20,
+    gap: 8,
+  },
+
+  listingTypeButton: {
+    minWidth: 118,
+    backgroundColor: WHITE,
+    borderWidth: 1,
+    borderColor: BORDER,
+    borderRadius: 13,
+    paddingHorizontal: 11,
+    paddingVertical: 10,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+
+  listingTypeButtonActive: {
+    backgroundColor: NAVY,
+    borderColor: NAVY,
+  },
+
+  listingTypeIcon: {
+    fontSize: 21,
+    marginRight: 8,
+  },
+
+  listingTypeButtonText: {
+    color: TEXT,
+    fontSize: 9,
+    fontWeight: "900",
+  },
+
+  listingTypeButtonTextActive: {
+    color: WHITE,
+  },
+
+  listingTypeCount: {
+    color: MUTED,
+    fontSize: 8,
+    marginTop: 3,
+  },
+
+  listingTypeCountActive: {
+    color: GOLD,
+  },
 });
