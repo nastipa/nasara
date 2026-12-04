@@ -130,6 +130,15 @@ export default function ItemDetail() {
   const [sellerFollowers, setSellerFollowers] =
     useState(0);
 
+    // ==========================================
+// ⭐ SELLER MARKETPLACE REVIEWS
+// ==========================================
+
+const [sellerReviews, setSellerReviews] = useState<any[]>([]);
+const [sellerAverageRating, setSellerAverageRating] = useState(0);
+const [sellerReviewCount, setSellerReviewCount] = useState(0);
+const [reviewsLoading, setReviewsLoading] = useState(false);
+
   const [isFollowing, setIsFollowing] = useState(false);
 
   
@@ -256,14 +265,13 @@ if (updatedViews !== null) {
       }
 
       // Load seller information
-      if (data?.user_id) {
-        loadSeller(data.user_id);
-        loadRelatedItems(data.category, data.id);
-        checkFollowing(data.user_id);
-        loadSellerFollowers(data.user_id);
-       
-      }
-
+     if (data?.user_id) {
+  loadSeller(data.user_id);
+  loadSellerReviews(data.user_id);
+  loadRelatedItems(data.category, data.id);
+  checkFollowing(data.user_id);
+  loadSellerFollowers(data.user_id);
+}
       await loadCounts(data.id);
     } catch (e) {
       console.log(e);
@@ -287,6 +295,91 @@ if (updatedViews !== null) {
       setSeller(data);
     }
   };
+
+  // ==========================================
+// ⭐ LOAD SELLER MARKETPLACE REVIEWS
+// ==========================================
+
+const loadSellerReviews = async (sellerId: string) => {
+  try {
+    setReviewsLoading(true);
+
+    const { data: reviews, error } = await (supabase as any)
+      .from("reviews")
+      .select("id, buyer_id, rating, comment, created_at")
+      .eq("seller_id", sellerId)
+      .eq("platform", "marketplace")
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      console.log("SELLER REVIEWS ERROR:", error.message);
+      setSellerReviews([]);
+      setSellerAverageRating(0);
+      setSellerReviewCount(0);
+      return;
+    }
+
+    if (!reviews || reviews.length === 0) {
+      setSellerReviews([]);
+      setSellerAverageRating(0);
+      setSellerReviewCount(0);
+      return;
+    }
+
+    // Calculate the seller's overall Marketplace rating
+    const totalRating = reviews.reduce(
+      (sum: number, review: any) =>
+        sum + Number(review.rating || 0),
+      0
+    );
+
+    setSellerAverageRating(totalRating / reviews.length);
+    setSellerReviewCount(reviews.length);
+
+    // Only display the latest three reviews
+    const latestReviews = reviews.slice(0, 3);
+
+    const buyerIds = [
+      ...new Set(
+        latestReviews.map((review: any) => review.buyer_id)
+      ),
+    ];
+
+    let buyers: any[] = [];
+
+    if (buyerIds.length > 0) {
+      const { data: buyerProfiles, error: buyerError } =
+        await (supabase as any)
+          .from("profiles")
+          .select("id, full_name, avatar_url")
+          .in("id", buyerIds);
+
+      if (buyerError) {
+        console.log("REVIEW BUYER PROFILES ERROR:", buyerError.message);
+      } else {
+        buyers = buyerProfiles || [];
+      }
+    }
+
+    const enrichedReviews = latestReviews.map((review: any) => {
+      const buyer = buyers.find(
+        (profile: any) => profile.id === review.buyer_id
+      );
+
+      return {
+        ...review,
+        buyer_name: buyer?.full_name || "Nasara Customer",
+        buyer_avatar: buyer?.avatar_url || null,
+      };
+    });
+
+    setSellerReviews(enrichedReviews);
+  } catch (error) {
+    console.log("LOAD SELLER REVIEWS FAILED:", error);
+  } finally {
+    setReviewsLoading(false);
+  }
+};
 
   // ==========================================
   // 🛍️ LOAD RELATED ITEMS
@@ -1072,14 +1165,21 @@ const startChat = async () => {
               </View>
 
               <View style={styles.statDivider} />
+<View style={styles.statItem}>
+  <Text style={styles.statIcon}>
+    ⭐
+  </Text>
 
-              <View style={styles.statItem}>
-                <Text style={styles.statIcon}>
-                  ⭐
-                </Text>
+  <Text style={styles.statValue}>
+    {sellerReviewCount > 0
+      ? sellerAverageRating.toFixed(1)
+      : "—"}
+  </Text>
 
-                
-              </View>
+  <Text style={styles.statLabel}>
+    Seller Rating
+  </Text>
+</View>
             </View>
 
             {/* ======================================
@@ -1146,9 +1246,161 @@ const startChat = async () => {
                       {sellerFollowers.toLocaleString()} followers
                     </Text>
 
-                    
+                    {/* SELLER MARKETPLACE RATING */}
+
+<View style={styles.sellerRatingRow}>
+  <Text style={styles.sellerRating}>
+    {sellerReviewCount > 0
+      ? sellerAverageRating.toFixed(1)
+      : "New seller"}
+  </Text>
+
+  {sellerReviewCount > 0 && (
+    <>
+      <Text style={styles.sellerStars}>
+        ★★★★★
+      </Text>
+
+      <Text style={styles.reviewCount}>
+        ({sellerReviewCount} reviews)
+      </Text>
+    </>
+  )}
+</View>
                   </View>
                 </View>
+                {/* ======================================
+    ⭐ CUSTOMER REVIEWS
+====================================== */}
+
+<View style={styles.sellerReviewsSection}>
+  <View style={styles.sellerReviewsHeading}>
+    <View>
+      <Text style={styles.sellerReviewsTitle}>
+        Customer Reviews
+      </Text>
+
+      <Text style={styles.sellerReviewsSubtitle}>
+        Feedback from Marketplace buyers
+      </Text>
+    </View>
+
+    <View style={styles.reviewCountBadge}>
+      <Text style={styles.reviewCountBadgeText}>
+        {sellerReviewCount}
+      </Text>
+    </View>
+  </View>
+
+  {reviewsLoading ? (
+    <View style={styles.reviewsLoading}>
+      <ActivityIndicator
+        size="small"
+        color={COLORS.gold}
+      />
+      <Text style={styles.reviewsLoadingText}>
+        Loading customer feedback...
+      </Text>
+    </View>
+  ) : sellerReviewCount === 0 ? (
+    <View style={styles.noSellerReviews}>
+      <Text style={styles.noSellerReviewsIcon}>
+        ⭐
+      </Text>
+
+      <Text style={styles.noSellerReviewsTitle}>
+        No customer reviews yet
+      </Text>
+
+      <Text style={styles.noSellerReviewsText}>
+        Customer feedback will appear here after buyers
+        complete their purchases and submit reviews.
+      </Text>
+    </View>
+  ) : (
+    <>
+      <View style={styles.sellerRatingSummary}>
+        <Text style={styles.sellerAverageNumber}>
+          {sellerAverageRating.toFixed(1)}
+        </Text>
+
+        <View style={{ flex: 1 }}>
+          <Text style={styles.sellerSummaryStars}>
+  {"★".repeat(Math.round(sellerAverageRating))}
+  {"☆".repeat(5 - Math.round(sellerAverageRating))}
+</Text>
+
+          <Text style={styles.sellerSummaryText}>
+            Based on {sellerReviewCount} Marketplace{" "}
+            {sellerReviewCount === 1 ? "review" : "reviews"}
+          </Text>
+        </View>
+      </View>
+
+      {sellerReviews.map((review: any) => (
+        <View
+          key={review.id}
+          style={styles.customerReviewCard}
+        >
+          <View style={styles.customerReviewHeader}>
+            <View style={styles.customerReviewBuyer}>
+              <Image
+                source={{
+                  uri:
+                    review.buyer_avatar ||
+                    "https://ui-avatars.com/api/?name=Customer",
+                }}
+                style={styles.customerReviewAvatar}
+              />
+
+              <View style={{ flex: 1 }}>
+                <Text
+                  numberOfLines={1}
+                  style={styles.customerReviewName}
+                >
+                  {review.buyer_name}
+                </Text>
+
+                <Text style={styles.customerReviewDate}>
+                  {review.created_at
+                    ? new Date(review.created_at).toLocaleDateString(
+                        "en-GB",
+                        {
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                        }
+                      )
+                    : ""}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.customerReviewRating}>
+              <Text style={styles.customerReviewStars}>
+                {"★".repeat(
+                  Math.max(
+                    0,
+                    Math.min(5, Number(review.rating) || 0)
+                  )
+                )}
+              </Text>
+              <Text style={styles.customerReviewRatingNumber}>
+                {Number(review.rating || 0).toFixed(0)}.0
+              </Text>
+            </View>
+          </View>
+
+          <Text style={styles.customerReviewComment}>
+            {review.comment?.trim()
+              ? review.comment
+              : "This customer left a rating without a written comment."}
+          </Text>
+        </View>
+      ))}
+    </>
+  )}
+</View>
 
                 {/* VISIT SELLER SHOP */}
 
@@ -1959,6 +2211,181 @@ const styles = StyleSheet.create({
     fontSize: 11,
     marginLeft: 5,
   },
+  // ==========================================
+// ⭐ SELLER CUSTOMER REVIEWS
+// ==========================================
+
+sellerReviewsSection: {
+  marginTop: 22,
+  paddingTop: 18,
+  borderTopWidth: 1,
+  borderTopColor: COLORS.border,
+},
+
+sellerReviewsHeading: {
+  flexDirection: "row",
+  justifyContent: "space-between",
+  alignItems: "center",
+  marginBottom: 15,
+},
+
+sellerReviewsTitle: {
+  color: COLORS.navy,
+  fontSize: 16,
+  fontWeight: "900",
+},
+
+sellerReviewsSubtitle: {
+  color: COLORS.muted,
+  fontSize: 11,
+  marginTop: 4,
+},
+
+reviewCountBadge: {
+  backgroundColor: COLORS.goldLight,
+  minWidth: 32,
+  height: 32,
+  paddingHorizontal: 8,
+  borderRadius: 16,
+  justifyContent: "center",
+  alignItems: "center",
+},
+
+reviewCountBadgeText: {
+  color: "#8C651E",
+  fontWeight: "900",
+  fontSize: 12,
+},
+
+reviewsLoading: {
+  flexDirection: "row",
+  alignItems: "center",
+  justifyContent: "center",
+  paddingVertical: 20,
+  gap: 10,
+},
+
+reviewsLoadingText: {
+  color: COLORS.muted,
+  fontSize: 12,
+},
+
+noSellerReviews: {
+  backgroundColor: COLORS.background,
+  borderRadius: 14,
+  padding: 18,
+  alignItems: "center",
+},
+
+noSellerReviewsIcon: {
+  fontSize: 28,
+  marginBottom: 8,
+},
+
+noSellerReviewsTitle: {
+  color: COLORS.navy,
+  fontSize: 13,
+  fontWeight: "900",
+},
+
+noSellerReviewsText: {
+  color: COLORS.muted,
+  fontSize: 11,
+  lineHeight: 18,
+  textAlign: "center",
+  marginTop: 6,
+},
+
+sellerRatingSummary: {
+  flexDirection: "row",
+  alignItems: "center",
+  backgroundColor: COLORS.goldLight,
+  padding: 15,
+  borderRadius: 14,
+  marginBottom: 12,
+},
+
+sellerAverageNumber: {
+  color: COLORS.navy,
+  fontSize: 30,
+  fontWeight: "900",
+  marginRight: 14,
+},
+
+sellerSummaryStars: {
+  color: COLORS.gold,
+  fontSize: 17,
+  letterSpacing: 2,
+},
+
+sellerSummaryText: {
+  color: COLORS.muted,
+  fontSize: 11,
+  marginTop: 3,
+},
+
+customerReviewCard: {
+  backgroundColor: COLORS.background,
+  padding: 13,
+  borderRadius: 13,
+  marginBottom: 10,
+},
+
+customerReviewHeader: {
+  flexDirection: "row",
+  justifyContent: "space-between",
+  alignItems: "center",
+},
+
+customerReviewBuyer: {
+  flexDirection: "row",
+  alignItems: "center",
+  flex: 1,
+  marginRight: 8,
+},
+
+customerReviewAvatar: {
+  width: 37,
+  height: 37,
+  borderRadius: 20,
+  backgroundColor: COLORS.grayLight,
+  marginRight: 9,
+},
+
+customerReviewName: {
+  color: COLORS.navy,
+  fontSize: 12,
+  fontWeight: "900",
+},
+
+customerReviewDate: {
+  color: COLORS.muted,
+  fontSize: 10,
+  marginTop: 3,
+},
+
+customerReviewRating: {
+  alignItems: "flex-end",
+},
+
+customerReviewStars: {
+  color: COLORS.gold,
+  fontSize: 12,
+  letterSpacing: 1,
+},
+
+customerReviewRatingNumber: {
+  color: COLORS.muted,
+  fontSize: 10,
+  marginTop: 2,
+},
+
+customerReviewComment: {
+  color: "#536176",
+  fontSize: 12,
+  lineHeight: 19,
+  marginTop: 11,
+},
 
   // ==========================================
   // 🛍️ SELLER SHOP BUTTON
@@ -2315,4 +2742,10 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginTop: 7,
   },
+  sellerStars: {
+  color: COLORS.gold,
+  fontSize: 13,
+  letterSpacing: 1,
+  marginLeft: 6,
+},
 });

@@ -233,34 +233,28 @@ const sections: AdminSection[] = [
   },
   
   {
-    title: "Finance",
-    icon: "💰",
-    items: [
-      
-      {
-        label: "Revenue",
-        route: "/(admin)/revenue",
-        icon: "📈",
-      },
-      {
-  label: "Marketplace Commission Approvals",
-  route: "/(admin)/marketplace-commissions",
-  icon: "🧾",
-  description: "Verify seller 5% commission payments",
+  title: "Finance",
+  icon: "💰",
+  items: [
+    {
+      label: "Revenue",
+      route: "/(admin)/revenue",
+      icon: "📈",
+    },
+    {
+      label: "Marketplace Commission Approvals",
+      route: "/(admin)/marketplace-commissions",
+      icon: "🧾",
+      description: "Verify seller 5% commission payments",
+    },
+    {
+      label: "Farm Commission Approvals",
+      route: "/(admin)/farm-commissions",
+      icon: "🌾",
+      description: "Verify farmers' 5% Farm Order commission payments",
+    },
+  ],
 },
-    ],
-  },
-  {
-    title: "Analytics",
-    icon: "📊",
-    items: [
-      {
-        label: "Platform Stats",
-        route: "/(admin)/analytics",
-        icon: "📉",
-      },
-    ],
-  },
 ];
 
 export default function AdminDashboard() {

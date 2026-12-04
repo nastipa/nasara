@@ -82,33 +82,113 @@ export default function FarmIndex() {
         console.log("Farm loading error:", error.message);
         setFarms([]);
       } else {
-        // 👥 GET FOLLOWER COUNTS
-        const enriched = await Promise.all(
-          (data || []).map(async (farm: any) => {
-            const { count, error: followerError } =
-              await (supabase as any)
-                .from("farm_followers")
-                .select("*", {
-                  count: "exact",
-                  head: true,
-                })
-                .eq("farm_id", farm.id);
+       // 👥 GET FARM FOLLOWER COUNTS AND RATINGS
 
-            if (followerError) {
-              console.log(
-                "Follower count error:",
-                followerError.message
-              );
-            }
+const farmList = data || [];
 
-            return {
-              ...farm,
-              followers_count: count || 0,
-            };
-          })
-        );
+// Get the user IDs of the farm owners
+const farmerIds = [
+  ...new Set(
+    farmList
+      .map((farm: any) => farm.user_id)
+      .filter(Boolean)
+  ),
+];
 
-        setFarms(enriched);
+// Fetch all farm reviews in one query
+let reviews: any[] = [];
+
+if (farmerIds.length > 0) {
+  const { data: reviewData, error: reviewError } =
+    await (supabase as any)
+      .from("reviews")
+      .select("seller_id, rating")
+      .eq("platform", "farm")
+      .in("seller_id", farmerIds);
+
+  if (reviewError) {
+    console.log(
+      "Farm ratings loading error:",
+      reviewError.message
+    );
+  } else {
+    reviews = reviewData || [];
+  }
+}
+
+// Calculate average rating and review count per farmer
+const ratingMap: Record<
+  string,
+  { total: number; count: number; average: number }
+> = {};
+
+reviews.forEach((review: any) => {
+  const sellerId = review.seller_id;
+  const rating = Number(review.rating);
+
+  if (!sellerId || !Number.isFinite(rating) || rating < 1 || rating > 5) {
+    return;
+  }
+
+  if (!ratingMap[sellerId]) {
+    ratingMap[sellerId] = {
+      total: 0,
+      count: 0,
+      average: 0,
+    };
+  }
+
+  ratingMap[sellerId].total += rating;
+  ratingMap[sellerId].count += 1;
+});
+
+// Calculate averages
+Object.keys(ratingMap).forEach((sellerId) => {
+  const entry = ratingMap[sellerId];
+
+  entry.average = entry.total / entry.count;
+});
+
+// Enrich farm profiles
+const enriched = await Promise.all(
+  farmList.map(async (farm: any) => {
+    // Get follower count
+    const { count, error: followerError } =
+      await (supabase as any)
+        .from("farm_followers")
+        .select("*", {
+          count: "exact",
+          head: true,
+        })
+        .eq("farm_id", farm.id);
+
+    if (followerError) {
+      console.log(
+        "Follower count error:",
+        followerError.message
+      );
+    }
+
+    // Get this farmer's ratings
+    const farmerRating = ratingMap[farm.user_id];
+
+    return {
+      ...farm,
+
+      followers_count: count || 0,
+
+      rating: farmerRating
+        ? Number(farmerRating.average.toFixed(1))
+        : null,
+
+      reviews_count: farmerRating
+        ? farmerRating.count
+        : 0,
+    };
+  })
+);
+
+setFarms(enriched);
       }
 
       // 📢 GET APPROVED FARM ADVERTISEMENTS
@@ -231,94 +311,101 @@ export default function FarmIndex() {
           borderColor: COLORS.border,
         }}
       >
-        {/* 🖼️ FARM COVER */}
-        <View
-          style={{
-            height: 175,
-            backgroundColor: "#E5F0E6",
-          }}
-        >
-          {cover ? (
-            <Image
-              source={{ uri: cover }}
-              style={{
-                width: "100%",
-                height: "100%",
-              }}
-              contentFit="cover"
-            />
-          ) : (
-            <View
-              style={{
-                flex: 1,
-                justifyContent: "center",
-                alignItems: "center",
-                backgroundColor: "#E7F2E8",
-              }}
-            >
-              <Text style={{ fontSize: 55 }}>🌳</Text>
-              <Text
-                style={{
-                  color: COLORS.primary,
-                  fontWeight: "700",
-                  marginTop: 5,
-                }}
-              >
-                NASARA FARMS
-              </Text>
-            </View>
-          )}
+       {/* 🖼️ FARM COVER */}
+<View
+  style={{
+    width: "100%",
+    height: 200,
+    backgroundColor: "#E5F0E6",
+    justifyContent: "center",
+    alignItems: "center",
+    overflow: "hidden",
+  }}
+>
+  {cover ? (
+    <Image
+      source={{ uri: cover }}
+      style={{
+        width: "100%",
+        height: "100%",
+      }}
+      contentFit="contain"
+      transition={200}
+    />
+  ) : (
+    <View
+      style={{
+        flex: 1,
+        width: "100%",
+        justifyContent: "center",
+        alignItems: "center",
+        backgroundColor: "#E7F2E8",
+      }}
+    >
+      <Text style={{ fontSize: 55 }}>🌳</Text>
 
-          {/* 🌟 FEATURED BADGE */}
-          {item.is_featured && (
-            <View
-              style={{
-                position: "absolute",
-                top: 13,
-                left: 13,
-                backgroundColor: COLORS.white,
-                paddingHorizontal: 11,
-                paddingVertical: 7,
-                borderRadius: 20,
-              }}
-            >
-              <Text
-                style={{
-                  color: COLORS.primary,
-                  fontSize: 11,
-                  fontWeight: "800",
-                }}
-              >
-                ⭐ FEATURED
-              </Text>
-            </View>
-          )}
+      <Text
+        style={{
+          color: COLORS.primary,
+          fontWeight: "700",
+          marginTop: 5,
+        }}
+      >
+        NASARA FARMS
+      </Text>
+    </View>
+  )}
 
-          {/* 🚀 BOOSTED BADGE */}
-          {item.is_boosted && (
-            <View
-              style={{
-                position: "absolute",
-                top: 13,
-                right: 13,
-                backgroundColor: COLORS.gold,
-                paddingHorizontal: 11,
-                paddingVertical: 7,
-                borderRadius: 20,
-              }}
-            >
-              <Text
-                style={{
-                  color: "#FFFFFF",
-                  fontSize: 11,
-                  fontWeight: "900",
-                }}
-              >
-                🚀 BOOSTED
-              </Text>
-            </View>
-          )}
-        </View>
+  {/* 🌟 FEATURED BADGE */}
+  {item.is_featured && (
+    <View
+      style={{
+        position: "absolute",
+        top: 13,
+        left: 13,
+        backgroundColor: COLORS.white,
+        paddingHorizontal: 11,
+        paddingVertical: 7,
+        borderRadius: 20,
+      }}
+    >
+      <Text
+        style={{
+          color: COLORS.primary,
+          fontSize: 11,
+          fontWeight: "800",
+        }}
+      >
+        ⭐ FEATURED
+      </Text>
+    </View>
+  )}
+
+  {/* 🚀 BOOSTED BADGE */}
+  {item.is_boosted && (
+    <View
+      style={{
+        position: "absolute",
+        top: 13,
+        right: 13,
+        backgroundColor: COLORS.gold,
+        paddingHorizontal: 11,
+        paddingVertical: 7,
+        borderRadius: 20,
+      }}
+    >
+      <Text
+        style={{
+          color: "#FFFFFF",
+          fontSize: 11,
+          fontWeight: "900",
+        }}
+      >
+        🚀 BOOSTED
+      </Text>
+    </View>
+  )}
+</View>
 
         {/* 📋 FARM DETAILS */}
         <View style={{ padding: 16 }}>
@@ -441,26 +528,47 @@ export default function FarmIndex() {
             </View>
 
             <View>
-              <Text
-                style={{
-                  fontSize: 11,
-                  color: COLORS.muted,
-                }}
-              >
-                RATING
-              </Text>
+  <Text
+    style={{
+      fontSize: 11,
+      color: COLORS.muted,
+    }}
+  >
+    FARM RATING
+  </Text>
 
-              <Text
-                style={{
-                  fontSize: 15,
-                  fontWeight: "800",
-                  color: COLORS.text,
-                  marginTop: 3,
-                }}
-              >
-                ⭐ {item.rating || 0}
-              </Text>
-            </View>
+  <View
+    style={{
+      flexDirection: "row",
+      alignItems: "center",
+      marginTop: 4,
+    }}
+  >
+    <Text
+      style={{
+        fontSize: 15,
+        fontWeight: "900",
+        color: item.rating
+          ? COLORS.text
+          : COLORS.muted,
+      }}
+    >
+      {item.rating
+        ? `⭐ ${Number(item.rating).toFixed(1)}`
+        : "New Farm"}
+    </Text>
+  </View>
+
+  <Text
+    style={{
+      fontSize: 10,
+      color: COLORS.muted,
+      marginTop: 3,
+    }}
+  >
+    {item.reviews_count || 0} reviews
+  </Text>
+</View>
 
             <View
               style={{

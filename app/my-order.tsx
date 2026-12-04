@@ -2,18 +2,18 @@ import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import {
-    ActivityIndicator,
-    Alert,
-    Platform,
-    RefreshControl,
-    SafeAreaView,
-    ScrollView,
-    StatusBar,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Alert,
+  Platform,
+  RefreshControl,
+  SafeAreaView,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from "react-native";
 import { supabase } from "../lib/supabase";
 
@@ -107,12 +107,28 @@ const isPaymentDeclared = (status?: string | null) => {
 };
 
 const isPaymentConfirmed = (status?: string | null) => {
+  
   const value = String(status || "").toLowerCase();
 
   return [
     "seller_confirmed",
     "confirmed",
     "paid",
+  ].includes(value);
+};
+
+const isOrderCompleted = (status?: string | null) => {
+  const value = String(status || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+
+  return [
+    "completed",
+    "order_completed",
+    "buyer_completed",
+    "delivered",
+    "received",
   ].includes(value);
 };
 
@@ -159,7 +175,11 @@ export default function MyOrdersScreen() {
   const [copyingOrder, setCopyingOrder] = useState<string | null>(
     null
   );
-
+// MARKETPLACE REVIEWS
+  const [reviewRatings, setReviewRatings] = useState<Record<string, number>>({});
+  const [reviewComments, setReviewComments] = useState<Record<string, string>>({});
+  const [reviewedOrders, setReviewedOrders] = useState<Record<string, boolean>>({});
+  const [submittingReview, setSubmittingReview] = useState<string | null>(null);
   // ============================================================
   // ACCESS TOKEN
   // ============================================================
@@ -291,6 +311,42 @@ export default function MyOrdersScreen() {
           console.log(
             "NASARA ORDER ITEMS LOAD ERROR:",
             itemError?.message || itemError
+          );
+        }
+      }
+
+     // Load existing Marketplace reviews for these orders.
+      if (buyerOrders.length > 0) {
+        try {
+          const orderIds = buyerOrders.map((order) => order.id);
+
+          const { data: existingReviews, error: reviewError } =
+            await (supabase as any)
+              .from("reviews")
+              .select("marketplace_order_id")
+              .eq("platform", "marketplace")
+              .in("marketplace_order_id", orderIds);
+
+          if (reviewError) {
+            console.log(
+              "MARKETPLACE REVIEW LOAD ERROR:",
+              reviewError.message
+            );
+          } else {
+            const submitted: Record<string, boolean> = {};
+
+            (existingReviews || []).forEach((review: any) => {
+              if (review.marketplace_order_id) {
+                submitted[String(review.marketplace_order_id)] = true;
+              }
+            });
+
+            setReviewedOrders(submitted);
+          }
+        } catch (reviewError: any) {
+          console.log(
+            "MARKETPLACE REVIEW ERROR:",
+            reviewError?.message || reviewError
           );
         }
       }
@@ -441,6 +497,107 @@ export default function MyOrdersScreen() {
   };
 
   // ============================================================
+  // BUYER SUBMITS MARKETPLACE REVIEW
+  // ============================================================
+
+  const handleSubmitReview = async (order: MarketplaceOrder) => {
+    if (submittingReview) return;
+
+    if (!isOrderCompleted(order.order_status)) {
+      showMessage(
+        "Order Not Completed",
+        "You can review this seller after your order is completed."
+      );
+      return;
+    }
+
+    if (reviewedOrders[order.id]) {
+      showMessage(
+        "Already Reviewed",
+        "You have already submitted a review for this order."
+      );
+      return;
+    }
+
+    const rating = reviewRatings[order.id] || 0;
+    const comment = reviewComments[order.id]?.trim() || "";
+
+    if (rating < 1 || rating > 5) {
+      showMessage(
+        "Select a Rating",
+        "Please select your star rating before submitting."
+      );
+      return;
+    }
+
+    try {
+      setSubmittingReview(order.id);
+
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+
+      if (authError || !user) {
+        throw new Error("Please sign in again.");
+      }
+
+      const { error } = await (supabase as any)
+        .from("reviews")
+        .insert({
+          platform: "marketplace",
+          marketplace_order_id: order.id,
+          seller_id: order.seller_id,
+          buyer_id: user.id,
+          item_id: null,
+          rating,
+          comment: comment || null,
+        });
+
+      if (error) {
+        // The database's existing unique constraint prevents
+        // more than one Marketplace review per order.
+        if (error.code === "23505") {
+          setReviewedOrders((previous) => ({
+            ...previous,
+            [order.id]: true,
+          }));
+
+          showMessage(
+            "Already Reviewed",
+            "A review has already been submitted for this order."
+          );
+          return;
+        }
+
+        throw new Error(error.message);
+      }
+
+      setReviewedOrders((previous) => ({
+        ...previous,
+        [order.id]: true,
+      }));
+
+      showMessage(
+        "Review Submitted",
+        "Thank you for reviewing your Nasara Marketplace experience."
+      );
+    } catch (error: any) {
+      console.log(
+        "MARKETPLACE REVIEW SUBMISSION ERROR:",
+        error?.message || error
+      );
+
+      showMessage(
+        "Review Failed",
+        error?.message || "Could not submit your review. Please try again."
+      );
+    } finally {
+      setSubmittingReview(null);
+    }
+  };
+
+  // ============================================================
   // PAYMENT STATUS DISPLAY
   // ============================================================
 
@@ -487,6 +644,11 @@ export default function MyOrdersScreen() {
     );
 
     const items = order.items || [];
+    console.log("MARKETPLACE REVIEW STATUS:", {
+  orderId: order.id,
+  rawStatus: order.order_status,
+  reviewEligible: isOrderCompleted(order.order_status),
+});
 
     return (
       <View key={order.id} style={styles.orderCard}>
@@ -702,6 +864,113 @@ export default function MyOrdersScreen() {
           <Text style={styles.deliveryText}>
             Contact: {order.buyer_phone}
           </Text>
+        ) : null}
+
+        {/* MARKETPLACE REVIEW */}
+
+        {isOrderCompleted(order.order_status) ? (
+          <>
+            <View style={styles.divider} />
+
+            <Text style={styles.sectionTitle}>
+              Rate Your Experience
+            </Text>
+
+            {reviewedOrders[order.id] ? (
+              <View style={styles.reviewSubmitted}>
+                <Text style={styles.reviewSubmittedIcon}>
+                  ✓
+                </Text>
+
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.reviewSubmittedTitle}>
+                    Review Submitted
+                  </Text>
+
+                  <Text style={styles.reviewSubmittedText}>
+                    Thank you for sharing your experience with this seller.
+                  </Text>
+                </View>
+              </View>
+            ) : (
+              <>
+                <Text style={styles.reviewDescription}>
+                  Have you received your items? Share your experience
+                  by rating this seller.
+                </Text>
+
+                <View style={styles.starRow}>
+                  {[1, 2, 3, 4, 5].map((star) => {
+                    const selected =
+                      (reviewRatings[order.id] || 0) >= star;
+
+                    return (
+                      <TouchableOpacity
+                        key={star}
+                        onPress={() =>
+                          setReviewRatings((previous) => ({
+                            ...previous,
+                            [order.id]: star,
+                          }))
+                        }
+                        style={styles.starButton}
+                        disabled={!!submittingReview}
+                      >
+                        <Text
+                          style={[
+                            styles.starText,
+                            selected && styles.selectedStar,
+                          ]}
+                        >
+                          ★
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <Text style={styles.ratingHint}>
+                  {reviewRatings[order.id]
+                    ? `${reviewRatings[order.id]} out of 5 stars`
+                    : "Tap a star to rate this seller"}
+                </Text>
+
+                <TextInput
+                  style={styles.reviewInput}
+                  placeholder="Write a comment (optional)"
+                  placeholderTextColor={MUTED}
+                  multiline
+                  value={reviewComments[order.id] || ""}
+                  onChangeText={(value) =>
+                    setReviewComments((previous) => ({
+                      ...previous,
+                      [order.id]: value,
+                    }))
+                  }
+                  maxLength={500}
+                  editable={submittingReview !== order.id}
+                />
+
+                <TouchableOpacity
+                  style={[
+                    styles.reviewButton,
+                    submittingReview === order.id &&
+                      styles.disabledButton,
+                  ]}
+                  onPress={() => handleSubmitReview(order)}
+                  disabled={!!submittingReview}
+                >
+                  {submittingReview === order.id ? (
+                    <ActivityIndicator color={GOLD} />
+                  ) : (
+                    <Text style={styles.reviewButtonText}>
+                      Submit Review
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              </>
+            )}
+          </>
         ) : null}
 
         <Text style={styles.orderId}>
@@ -1234,5 +1503,96 @@ const styles = StyleSheet.create({
     color: MUTED,
     fontSize: 10,
     marginTop: 16,
+  },
+  // MARKETPLACE REVIEW STYLES
+
+  reviewDescription: {
+    color: MUTED,
+    fontSize: 11,
+    lineHeight: 18,
+    marginBottom: 10,
+  },
+
+  starRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    marginVertical: 8,
+  },
+
+  starButton: {
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+  },
+
+  starText: {
+    fontSize: 34,
+    color: "#D5D9E1",
+  },
+
+  selectedStar: {
+    color: GOLD,
+  },
+
+  ratingHint: {
+    color: MUTED,
+    fontSize: 10,
+    textAlign: "center",
+    marginBottom: 12,
+  },
+
+  reviewInput: {
+    minHeight: 85,
+    borderWidth: 1,
+    borderColor: BORDER,
+    borderRadius: 10,
+    padding: 12,
+    color: TEXT,
+    backgroundColor: WHITE,
+    fontSize: 12,
+    textAlignVertical: "top",
+  },
+
+  reviewButton: {
+    backgroundColor: NAVY,
+    borderRadius: 11,
+    paddingVertical: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 12,
+  },
+
+  reviewButtonText: {
+    color: GOLD,
+    fontSize: 12,
+    fontWeight: "900",
+  },
+
+  reviewSubmitted: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#EAF7EF",
+    borderRadius: 11,
+    padding: 13,
+    gap: 10,
+  },
+
+  reviewSubmittedIcon: {
+    color: GREEN,
+    fontSize: 23,
+    fontWeight: "900",
+  },
+
+  reviewSubmittedTitle: {
+    color: GREEN,
+    fontSize: 12,
+    fontWeight: "900",
+  },
+
+  reviewSubmittedText: {
+    color: "#47745A",
+    fontSize: 10,
+    lineHeight: 16,
+    marginTop: 3,
   },
 });

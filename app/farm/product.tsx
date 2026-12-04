@@ -30,7 +30,6 @@ const categoryIcons: any = {
   Crops: "🌾",
   Livestock: "🐄",
   Poultry: "🐔",
-  Eggs: "🥚",
   Fertilizers: "🧪",
   Seeds: "🌱",
   "Agro Chemicals": "🧴",
@@ -60,6 +59,7 @@ export default function FarmProductScreen() {
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [saved, setSaved] = useState(false);
   const [saveCount, setSaveCount] = useState(0);
+ 
 
   // ------------------------------------------------------------
   // FARM ORDER CHECKOUT STATE
@@ -333,13 +333,14 @@ export default function FarmProductScreen() {
   // ------------------------------------------------------------
 
   const toggleLike = async () => {
-    if (!currentUser || !product) {
-      if (!currentUser) {
-        showMessage("Login Required", "Please log in to like this product.");
-      }
-      return;
+  if (!currentUser || !product) {
+    if (!currentUser) {
+      showMessage("Login Required", "Please log in to like this product.");
     }
+    return;
+  }
 
+  try {
     if (liked) {
       const { error } = await (supabase as any)
         .from("farm_stock_likes")
@@ -347,13 +348,10 @@ export default function FarmProductScreen() {
         .eq("stock_id", product.id)
         .eq("user_id", currentUser.id);
 
-      if (error) {
-        showMessage("Error", "Could not remove your like.");
-        return;
-      }
+      if (error) throw error;
 
       setLiked(false);
-      setLikes((x) => Math.max(0, x - 1));
+      setLikes((count) => Math.max(0, count - 1));
     } else {
       const { error } = await (supabase as any)
         .from("farm_stock_likes")
@@ -362,28 +360,33 @@ export default function FarmProductScreen() {
           user_id: currentUser.id,
         });
 
-      if (error) {
-       showMessage("Error", "Could not like this product.");
-        return;
-      }
+      if (error) throw error;
 
       setLiked(true);
-      setLikes((x) => x + 1);
+      setLikes((count) => count + 1);
     }
-  };
+  } catch (error: any) {
+    console.error("FARM PRODUCT LIKE ERROR:", error);
 
+    showMessage(
+      "Like Failed",
+      error?.message || "Could not update product like."
+    );
+  }
+};
   // ------------------------------------------------------------
   // SAVE PRODUCT
   // ------------------------------------------------------------
 
   const toggleSave = async () => {
-    if (!currentUser || !product) {
-      if (!currentUser) {
-        showMessage("Login Required", "Please log in to save this product.");
-      }
-      return;
+  if (!currentUser || !product) {
+    if (!currentUser) {
+      showMessage("Login Required", "Please log in to save this product.");
     }
+    return;
+  }
 
+  try {
     if (saved) {
       const { error } = await (supabase as any)
         .from("farm_stock_favorites")
@@ -391,13 +394,10 @@ export default function FarmProductScreen() {
         .eq("stock_id", product.id)
         .eq("user_id", currentUser.id);
 
-      if (error) {
-        Alert.alert("Error", "Could not remove this saved product.");
-        return;
-      }
+      if (error) throw error;
 
       setSaved(false);
-      setSaveCount((x) => Math.max(0, x - 1));
+      setSaveCount((count) => Math.max(0, count - 1));
     } else {
       const { error } = await (supabase as any)
         .from("farm_stock_favorites")
@@ -406,16 +406,20 @@ export default function FarmProductScreen() {
           user_id: currentUser.id,
         });
 
-      if (error) {
-        Alert.alert("Error", "Could not save this product.");
-        return;
-      }
+      if (error) throw error;
 
       setSaved(true);
-      setSaveCount((x) => x + 1);
+      setSaveCount((count) => count + 1);
     }
-  };
+  } catch (error: any) {
+    console.error("FARM PRODUCT SAVE ERROR:", error);
 
+    showMessage(
+      "Save Failed",
+      error?.message || "Could not update saved product."
+    );
+  }
+};
   // ------------------------------------------------------------
   // PLACE FARM ORDER
   // ------------------------------------------------------------

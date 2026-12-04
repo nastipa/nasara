@@ -56,7 +56,7 @@ const STOCK_PRODUCTS: any = {
     "Turkey",
     "Duck",
     "Guinea Fowl",
-    "Egg Crates",
+    "Eggs",
   ],
 
   Livestock: [
@@ -677,7 +677,7 @@ try {
       </View>
 
       <TextInput
-        placeholder="Price (optional)"
+        placeholder="Price"
         value={price}
         onChangeText={setPrice}
         keyboardType="numeric"

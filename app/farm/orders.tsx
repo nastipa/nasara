@@ -2,17 +2,17 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-    ActivityIndicator,
-    Alert,
-    FlatList,
-    Platform,
-    RefreshControl,
-    StatusBar,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Platform,
+  RefreshControl,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View
 } from "react-native";
 
 import { supabase } from "../../lib/supabase";
@@ -1049,6 +1049,126 @@ function FarmOrderCard({
     useState(false);
 
   const [showDetails, setShowDetails] = useState(true);
+  const [reviewLoading, setReviewLoading] = useState(false);
+const [reviewSaving, setReviewSaving] = useState(false);
+const [showReviewForm, setShowReviewForm] = useState(false);
+
+const [reviewRating, setReviewRating] = useState(5);
+const [reviewComment, setReviewComment] = useState("");
+
+const [existingReview, setExistingReview] = useState<any>(null);
+
+useEffect(() => {
+  let active = true;
+
+  const loadReview = async () => {
+    if (!isBuyer || !completed) {
+      return;
+    }
+
+    setReviewLoading(true);
+
+    try {
+      const { data, error } = await supabase
+        .from("reviews")
+        .select("id, rating, comment, created_at")
+        .eq("farm_order_id", order.id)
+        .eq("platform", "farm")
+        .maybeSingle();
+
+      if (error) throw error;
+
+      if (active) {
+        setExistingReview(data || null);
+      }
+    } catch (error: any) {
+      console.log("Farm review loading error:", error.message);
+    } finally {
+      if (active) {
+        setReviewLoading(false);
+      }
+    }
+  };
+
+  loadReview();
+
+  return () => {
+    active = false;
+  };
+}, [order.id, isBuyer, completed]);
+
+const submitFarmReview = async () => {
+  if (reviewRating < 1 || reviewRating > 5) {
+    showMessage("Rating required", "Please select a star rating.");
+    return;
+  }
+
+  // Farm reviews require a stock ID.
+  // Use the first item to identify the order's produce.
+  const firstStockId = items.find(
+    (item) => item.farm_stock_id !== null &&
+              item.farm_stock_id !== undefined
+  )?.farm_stock_id;
+
+  if (!firstStockId) {
+    showMessage(
+      "Unable to submit review",
+      "The farm stock reference for this order could not be found."
+    );
+    return;
+  }
+
+  try {
+    setReviewSaving(true);
+
+    const { data: authData, error: authError } =
+      await supabase.auth.getUser();
+
+    if (authError) throw authError;
+
+    const user = authData.user;
+
+    if (!user || user.id !== order.buyer_id) {
+      throw new Error("Only the buyer can review this order.");
+    }
+
+    const { data, error } = await (supabase as any)
+      .from("reviews")
+      .insert({
+        buyer_id: user.id,
+        seller_id: order.farmer_id,
+        farm_order_id: order.id,
+        farm_stock_id: firstStockId,
+        item_id: null,
+        platform: "farm",
+        rating: reviewRating,
+        comment: reviewComment.trim() || null,
+      })
+      .select("id, rating, comment, created_at")
+      .single();
+
+    if (error) throw error;
+
+    setExistingReview(data);
+    setShowReviewForm(false);
+    setReviewComment("");
+
+    showMessage(
+      "Review submitted",
+      "Thank you for rating your farmer on Nasara."
+    );
+  } catch (error: any) {
+    console.log("Farm review submission error:", error);
+
+    showMessage(
+      "Unable to submit review",
+      error?.message ||
+        "Please check your connection and try again."
+    );
+  } finally {
+    setReviewSaving(false);
+  }
+};
 
   const canDeclarePayment =
     isBuyer &&
@@ -1535,6 +1655,163 @@ function FarmOrderCard({
         </View>
       )}
 
+      {/* BUYER FARM REVIEW */}
+
+{isBuyer && completed && (
+  <View style={styles.reviewBox}>
+    <Text style={styles.reviewHeading}>
+      ⭐ RATE YOUR FARMER
+    </Text>
+
+    <Text style={styles.reviewDescription}>
+      Share your experience with this farmer to help
+      other buyers make informed decisions.
+    </Text>
+
+    {reviewLoading ? (
+      <ActivityIndicator
+        size="small"
+        color={GREEN}
+        style={{ marginTop: 12 }}
+      />
+    ) : existingReview ? (
+      <View style={styles.reviewSubmitted}>
+        <Text style={styles.reviewSubmittedTitle}>
+          ✓ Your review has been submitted
+        </Text>
+
+        <View style={styles.reviewStars}>
+          {Array.from({ length: 5 }).map((_, index) => (
+            <Text
+              key={index}
+              style={{
+                fontSize: 23,
+                color:
+                  index < Number(existingReview.rating)
+                    ? GOLD
+                    : "#D9DEE7",
+              }}
+            >
+              ★
+            </Text>
+          ))}
+        </View>
+
+        {existingReview.comment ? (
+          <Text style={styles.reviewComment}>
+            "{existingReview.comment}"
+          </Text>
+        ) : null}
+
+        <Text style={styles.reviewDate}>
+          Reviewed {formatDate(existingReview.created_at)}
+        </Text>
+      </View>
+    ) : (
+      <>
+        {!showReviewForm ? (
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => setShowReviewForm(true)}
+            style={styles.reviewButton}
+          >
+            <Text style={styles.reviewButtonText}>
+              ★  Rate Farmer
+            </Text>
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.reviewForm}>
+            <Text style={styles.reviewQuestion}>
+              How was your experience?
+            </Text>
+
+            <View style={styles.reviewStars}>
+              {Array.from({ length: 5 }).map((_, index) => {
+                const value = index + 1;
+                const selected = value <= reviewRating;
+
+                return (
+                  <TouchableOpacity
+                    key={value}
+                    activeOpacity={0.7}
+                    onPress={() => setReviewRating(value)}
+                    style={styles.reviewStarButton}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 34,
+                        color: selected ? GOLD : "#D9DEE7",
+                      }}
+                    >
+                      ★
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <Text style={styles.reviewRatingLabel}>
+              {reviewRating === 5
+                ? "Excellent"
+                : reviewRating === 4
+                  ? "Very good"
+                  : reviewRating === 3
+                    ? "Good"
+                    : reviewRating === 2
+                      ? "Fair"
+                      : "Poor"}
+            </Text>
+
+            <TextInput
+              value={reviewComment}
+              onChangeText={setReviewComment}
+              placeholder="Write about your experience (optional)"
+              placeholderTextColor="#9AA3B2"
+              multiline
+              maxLength={1000}
+              textAlignVertical="top"
+              style={styles.reviewInput}
+            />
+
+            <Text style={styles.reviewCharacterCount}>
+              {reviewComment.length}/1000
+            </Text>
+
+            <TouchableOpacity
+              activeOpacity={0.85}
+              disabled={reviewSaving}
+              onPress={submitFarmReview}
+              style={[
+                styles.reviewButton,
+                reviewSaving && styles.disabledButton,
+              ]}
+            >
+              {reviewSaving ? (
+                <ActivityIndicator color={WHITE} />
+              ) : (
+                <Text style={styles.reviewButtonText}>
+                  Submit Review
+                </Text>
+              )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.8}
+              disabled={reviewSaving}
+              onPress={() => setShowReviewForm(false)}
+              style={styles.reviewCancelButton}
+            >
+              <Text style={styles.reviewCancelText}>
+                Cancel
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </>
+    )}
+  </View>
+)}
+
       {/* COMPLETED ORDER */}
 
       {completed && (
@@ -1576,6 +1853,56 @@ function FarmOrderCard({
             </Text>
           </View>
 
+          {/* OFFICIAL NASARA MOMO PAYMENT DETAILS */}
+
+          {["pending", "rejected"].includes(commissionStatus) && (
+            <View style={styles.momoPaymentBox}>
+              <Text style={styles.momoPaymentHeading}>
+                PAY NASARA COMMISSION
+              </Text>
+
+              <Text style={styles.momoPaymentDescription}>
+                Send the commission amount above to Nasara's
+                official MoMo account. After completing the
+                transfer, enter your transaction reference below.
+              </Text>
+
+              <View style={styles.momoDetailRow}>
+                <Text style={styles.momoDetailLabel}>
+                  Payee
+                </Text>
+                <Text style={styles.momoDetailValue}>
+                  Nasara Market
+                </Text>
+              </View>
+
+              <View style={styles.momoDetailRow}>
+                <Text style={styles.momoDetailLabel}>
+                  Network
+                </Text>
+                <Text style={styles.momoDetailValue}>
+                  MTN MoMo
+                </Text>
+              </View>
+
+              <View style={styles.momoNumberBox}>
+                <Text style={styles.momoNumberLabel}>
+                  OFFICIAL NASARA MOMO NUMBER
+                </Text>
+                <Text style={styles.momoNumber}>
+                  0539703374
+                </Text>
+              </View>
+
+              <Text style={styles.momoWarning}>
+                Please verify the payee name is Nasara Market
+                before confirming your transfer.
+              </Text>
+            </View>
+          )}
+
+          {/* COMMISSION PAYMENT STATUS */}
+
           <View style={styles.statusLine}>
             <Text style={styles.statusLineLabel}>
               Commission payment
@@ -1595,6 +1922,49 @@ function FarmOrderCard({
               </Text>
             </View>
           ) : null}
+
+          {commission.payment_status === "payment_submitted" && (
+            <View style={styles.commissionPendingBox}>
+              <Text style={styles.commissionPendingTitle}>
+                Payment submitted for verification
+              </Text>
+              <Text style={styles.commissionPendingText}>
+                Nasara's admin team will verify your MoMo
+                transaction. Please wait for the approval
+                decision.
+              </Text>
+            </View>
+          )}
+
+          {commission.payment_status === "approved" && (
+            <View style={styles.commissionApprovedBox}>
+              <Text style={styles.commissionApprovedTitle}>
+                ✓ Commission payment approved
+              </Text>
+              <Text style={styles.commissionApprovedText}>
+                Nasara has verified and approved your commission
+                payment.
+              </Text>
+              {commission.verified_at ? (
+                <Text style={styles.commissionVerifiedDate}>
+                  Verified: {formatDate(commission.verified_at)}
+                </Text>
+              ) : null}
+            </View>
+          )}
+
+          {commission.payment_status === "rejected" && (
+            <View style={styles.commissionRejectedBox}>
+              <Text style={styles.commissionRejectedTitle}>
+                Commission payment not approved
+              </Text>
+              <Text style={styles.commissionRejectedText}>
+                Please review the admin's note, resolve the
+                issue and submit the correct transaction
+                reference again.
+              </Text>
+            </View>
+          )}
 
           {commission.admin_note ? (
             <Text style={styles.noteText}>
@@ -1616,18 +1986,24 @@ function FarmOrderCard({
                     ? "Close commission form"
                     : commissionStatus === "rejected"
                       ? "Resubmit Commission Payment"
-                      : "Submit Commission Payment"}
+                      : "I Have Paid — Submit Reference"}
                 </Text>
               </TouchableOpacity>
 
               {showCommissionForm && (
                 <View style={{ marginTop: 10 }}>
+                  <Text style={styles.commissionFormInstruction}>
+                    Enter the transaction reference shown in
+                    your MTN MoMo payment confirmation.
+                  </Text>
+
                   <TextInput
                     value={commissionReference}
                     onChangeText={onCommissionReferenceChange}
                     placeholder="MoMo transaction reference"
                     placeholderTextColor="#9AA3B2"
                     style={styles.textInput}
+                    autoCapitalize="characters"
                   />
 
                   <TextInput
@@ -2507,6 +2883,160 @@ const styles = StyleSheet.create({
     fontWeight: "900",
     marginTop: 3,
   },
+  // OFFICIAL NASARA MOMO PAYMENT
+
+  momoPaymentBox: {
+    backgroundColor: WHITE,
+    borderWidth: 1,
+    borderColor: "#E8D5AE",
+    borderRadius: 9,
+    padding: 10,
+    marginTop: 11,
+  },
+
+  momoPaymentHeading: {
+    color: NAVY,
+    fontSize: 10,
+    fontWeight: "900",
+    letterSpacing: 0.5,
+  },
+
+  momoPaymentDescription: {
+    color: MUTED,
+    fontSize: 9,
+    lineHeight: 15,
+    marginTop: 6,
+    marginBottom: 8,
+  },
+
+  momoDetailRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 5,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F0F2F5",
+  },
+
+  momoDetailLabel: {
+    color: MUTED,
+    fontSize: 9,
+  },
+
+  momoDetailValue: {
+    color: NAVY,
+    fontSize: 10,
+    fontWeight: "900",
+  },
+
+  momoNumberBox: {
+    backgroundColor: GOLD_LIGHT,
+    borderRadius: 8,
+    padding: 10,
+    marginTop: 9,
+    alignItems: "center",
+  },
+
+  momoNumberLabel: {
+    color: "#79633B",
+    fontSize: 8,
+    fontWeight: "900",
+    letterSpacing: 0.5,
+  },
+
+  momoNumber: {
+    color: NAVY,
+    fontSize: 20,
+    fontWeight: "900",
+    letterSpacing: 1.5,
+    marginTop: 4,
+  },
+
+  momoWarning: {
+    color: "#8A5A16",
+    fontSize: 8,
+    lineHeight: 13,
+    marginTop: 8,
+  },
+
+  commissionFormInstruction: {
+    color: MUTED,
+    fontSize: 9,
+    lineHeight: 14,
+    marginBottom: 3,
+  },
+
+  commissionPendingBox: {
+    backgroundColor: "#EFF6FF",
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+    borderRadius: 8,
+    padding: 10,
+    marginTop: 10,
+  },
+
+  commissionPendingTitle: {
+    color: "#1D4ED8",
+    fontSize: 9,
+    fontWeight: "900",
+  },
+
+  commissionPendingText: {
+    color: "#35516F",
+    fontSize: 8,
+    lineHeight: 14,
+    marginTop: 4,
+  },
+
+  commissionApprovedBox: {
+    backgroundColor: "#ECFDF5",
+    borderWidth: 1,
+    borderColor: "#BBF7D0",
+    borderRadius: 8,
+    padding: 10,
+    marginTop: 10,
+  },
+
+  commissionApprovedTitle: {
+    color: "#166534",
+    fontSize: 10,
+    fontWeight: "900",
+  },
+
+  commissionApprovedText: {
+    color: "#397653",
+    fontSize: 8,
+    lineHeight: 14,
+    marginTop: 4,
+  },
+
+  commissionVerifiedDate: {
+    color: "#397653",
+    fontSize: 8,
+    marginTop: 5,
+  },
+
+  commissionRejectedBox: {
+    backgroundColor: "#FEF2F2",
+    borderWidth: 1,
+    borderColor: "#FECACA",
+    borderRadius: 8,
+    padding: 10,
+    marginTop: 10,
+  },
+
+  commissionRejectedTitle: {
+    color: RED,
+    fontSize: 9,
+    fontWeight: "900",
+  },
+
+  commissionRejectedText: {
+    color: "#991B1B",
+    fontSize: 8,
+    lineHeight: 14,
+    marginTop: 4,
+  },
 
   // WORKING
 
@@ -2603,4 +3133,135 @@ const styles = StyleSheet.create({
     fontSize: 10,
     marginTop: 10,
   },
+  // FARM REVIEWS
+
+reviewBox: {
+  backgroundColor: "#F8FAF7",
+  borderWidth: 1,
+  borderColor: "#DCEBDD",
+  borderRadius: 11,
+  padding: 12,
+  marginTop: 13,
+},
+
+reviewHeading: {
+  color: NAVY,
+  fontSize: 10,
+  fontWeight: "900",
+  letterSpacing: 0.6,
+},
+
+reviewDescription: {
+  color: MUTED,
+  fontSize: 9,
+  lineHeight: 15,
+  marginTop: 5,
+},
+
+reviewButton: {
+  backgroundColor: GREEN,
+  borderRadius: 9,
+  minHeight: 42,
+  alignItems: "center",
+  justifyContent: "center",
+  paddingHorizontal: 12,
+  paddingVertical: 10,
+  marginTop: 12,
+},
+
+reviewButtonText: {
+  color: WHITE,
+  fontSize: 10,
+  fontWeight: "900",
+},
+
+reviewForm: {
+  marginTop: 12,
+},
+
+reviewQuestion: {
+  color: NAVY,
+  fontSize: 10,
+  fontWeight: "800",
+  textAlign: "center",
+},
+
+reviewStars: {
+  flexDirection: "row",
+  alignItems: "center",
+  justifyContent: "center",
+  marginTop: 8,
+  gap: 5,
+},
+
+reviewStarButton: {
+  paddingHorizontal: 3,
+  paddingVertical: 3,
+},
+
+reviewRatingLabel: {
+  color: "#A4772D",
+  fontSize: 10,
+  fontWeight: "900",
+  textAlign: "center",
+  marginTop: 3,
+},
+
+reviewInput: {
+  backgroundColor: WHITE,
+  borderWidth: 1,
+  borderColor: BORDER,
+  borderRadius: 9,
+  padding: 11,
+  minHeight: 85,
+  fontSize: 10,
+  color: TEXT,
+  marginTop: 12,
+},
+
+reviewCharacterCount: {
+  color: MUTED,
+  fontSize: 8,
+  textAlign: "right",
+  marginTop: 4,
+},
+
+reviewCancelButton: {
+  alignItems: "center",
+  paddingVertical: 10,
+},
+
+reviewCancelText: {
+  color: MUTED,
+  fontSize: 9,
+  fontWeight: "800",
+},
+
+reviewSubmitted: {
+  backgroundColor: WHITE,
+  borderRadius: 9,
+  padding: 11,
+  marginTop: 11,
+  alignItems: "center",
+},
+
+reviewSubmittedTitle: {
+  color: GREEN,
+  fontSize: 10,
+  fontWeight: "900",
+},
+
+reviewComment: {
+  color: TEXT,
+  fontSize: 10,
+  lineHeight: 16,
+  textAlign: "center",
+  marginTop: 7,
+},
+
+reviewDate: {
+  color: MUTED,
+  fontSize: 8,
+  marginTop: 7,
+},
 });

@@ -17,94 +17,89 @@ type FarmAction = {
   background: string;
 };
 
+const MANAGEMENT_ACTIONS: FarmAction[] = [
+  {
+    title: "My Farm",
+    description: "Manage your farm profile, stock and activities",
+    icon: "🏡",
+    route: "/farm/my",
+    color: "#2563EB",
+    background: "#EAF1FF",
+  },
+  {
+    title: "Create Farm",
+    description: "Register your farm on Nasara",
+    icon: "🌱",
+    route: "/farm/create",
+    color: "#16834A",
+    background: "#E8F5EC",
+  },
+  {
+    title: "Browse Farms",
+    description: "Discover farms and agricultural producers",
+    icon: "🌍",
+    route: "/farm",
+    color: "#EA580C",
+    background: "#FFF0E5",
+  },
+  {
+    title: "Request Products",
+    description: "Tell farmers what you need and receive offers",
+    icon: "📩",
+    route: "/farm/requests/create",
+    color: "#7651C9",
+    background: "#F1EBFF",
+  },
+];
+
+const GROWTH_ACTIONS: FarmAction[] = [
+  {
+    title: "Create Farm Service",
+    description: "Offer agricultural services to customers",
+    icon: "🛠️",
+    route: "/farm/create-service",
+    color: "#B7791F",
+    background: "#FFF5DC",
+  },
+  {
+    title: "Become Certified Supplier",
+    description: "Apply for certified supplier recognition",
+    icon: "🏅",
+    route: "/farm/request-supplier",
+    color: "#16834A",
+    background: "#E7F6EC",
+  },
+  {
+    title: "Feature My Farm",
+    description: "Increase your farm's visibility",
+    icon: "⭐",
+    route: "/farm/featured",
+    color: "#A16207",
+    background: "#FFF4D6",
+  },
+  {
+    title: "Advertise Farm",
+    description: "Reach more agricultural customers",
+    icon: "📢",
+    route: "/farm/advertise",
+    color: "#DC2626",
+    background: "#FDEAEA",
+  },
+];
+
 export default function FarmTab() {
   const router = useRouter();
-
-  // ---------------------------------------------------------
-  // FARM MANAGEMENT
-  // ---------------------------------------------------------
-
-  const managementActions: FarmAction[] = [
-    {
-      title: "Create Farm",
-      description: "Register your farm on Nasara",
-      icon: "🌱",
-      route: "/farm/create",
-      color: "#16834A",
-      background: "#E8F5EC",
-    },
-    {
-      title: "My Farm",
-      description: "Manage your farm profile and activities",
-      icon: "🏡",
-      route: "/farm/my",
-      color: "#2563EB",
-      background: "#EAF1FF",
-    },
-   
-  ];
-
-  // ---------------------------------------------------------
-  // BUSINESS GROWTH
-  // ---------------------------------------------------------
-
-  const growthActions: FarmAction[] = [
-    {
-      title: "Create Farm Service",
-      description: "Offer agricultural services to customers",
-      icon: "🛠️",
-      route: "/farm/create-service",
-      color: "#B7791F",
-      background: "#FFF5DC",
-    },
-    {
-      title: "Become Certified Supplier",
-      description: "Apply for certified supplier recognition",
-      icon: "🏅",
-      route: "/farm/request-supplier",
-      color: "#16834A",
-      background: "#E7F6EC",
-    },
-    {
-      title: "Feature My Farm",
-      description: "Increase your farm's visibility",
-      icon: "⭐",
-      route: "/farm/featured",
-      color: "#A16207",
-      background: "#FFF4D6",
-    },
-    {
-      title: "Advertise Farm",
-      description: "Reach more agricultural customers",
-      icon: "📢",
-      route: "/farm/advertise",
-      color: "#DC2626",
-      background: "#FDEAEA",
-    },
-  ];
-
-  // ---------------------------------------------------------
-  // NAVIGATION HANDLER
-  // ---------------------------------------------------------
 
   const navigate = (route: string) => {
     router.push(route as any);
   };
 
-  // ---------------------------------------------------------
-  // REUSABLE ACTION CARD
-  // ---------------------------------------------------------
-
-  const renderAction = (action: FarmAction, index: number) => (
+  const renderAction = (action: FarmAction) => (
     <TouchableOpacity
       key={action.title}
-      activeOpacity={0.75}
+      activeOpacity={0.78}
       onPress={() => navigate(action.route)}
-      style={[
-        styles.actionRow,
-        index === 0 && styles.firstAction,
-        index === 3 && styles.lastAction,
-      ]}
+      style={styles.actionRow}
     >
       <View
         style={[
@@ -116,10 +111,7 @@ export default function FarmTab() {
       </View>
 
       <View style={styles.actionTextContainer}>
-        <Text style={styles.actionTitle}>
-          {action.title}
-        </Text>
-
+        <Text style={styles.actionTitle}>{action.title}</Text>
         <Text style={styles.actionDescription}>
           {action.description}
         </Text>
@@ -132,10 +124,6 @@ export default function FarmTab() {
       </View>
     </TouchableOpacity>
   );
-
-  // ---------------------------------------------------------
-  // REUSABLE SECTION
-  // ---------------------------------------------------------
 
   const renderSection = (
     title: string,
@@ -152,14 +140,9 @@ export default function FarmTab() {
           ]}
         />
 
-        <View style={styles.sectionHeadingText}>
-          <Text style={styles.sectionTitle}>
-            {title}
-          </Text>
-
-          <Text style={styles.sectionSubtitle}>
-            {subtitle}
-          </Text>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.sectionTitle}>{title}</Text>
+          <Text style={styles.sectionSubtitle}>{subtitle}</Text>
         </View>
       </View>
 
@@ -168,10 +151,6 @@ export default function FarmTab() {
       </View>
     </View>
   );
-
-  // ---------------------------------------------------------
-  // MAIN SCREEN
-  // ---------------------------------------------------------
 
   return (
     <View style={styles.container}>
@@ -184,13 +163,13 @@ export default function FarmTab() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        {/* ------------------------------------------------- */}
-        {/* NAVY HERO */}
-        {/* ------------------------------------------------- */}
+        {/* ============================================= */}
+        {/* HERO */}
+        {/* ============================================= */}
 
         <View style={styles.hero}>
           <View style={styles.heroTop}>
-            <View style={styles.heroText}>
+            <View style={{ flex: 1 }}>
               <Text style={styles.heroEyebrow}>
                 NASARA AGRICULTURE
               </Text>
@@ -210,104 +189,70 @@ export default function FarmTab() {
           </View>
 
           <Text style={styles.heroDescription}>
-            Your agricultural business starts here. Discover
-            produce, connect with farmers, manage your farm
-            and grow your business.
+            Discover agricultural opportunities, connect with
+            farmers and buyers, manage your farm and grow your
+            agricultural business.
           </Text>
 
-          <View style={styles.heroFooter}>
-            <View style={styles.heroBadge}>
-              <Text style={styles.heroBadgeText}>
-                GROW • CONNECT • TRADE
-              </Text>
-            </View>
+          <View style={styles.heroBadge}>
+            <Text style={styles.heroBadgeText}>
+              GROW  •  CONNECT  •  TRADE
+            </Text>
           </View>
 
           <View style={styles.heroDecorationOne} />
           <View style={styles.heroDecorationTwo} />
         </View>
 
-        {/* ------------------------------------------------- */}
-        {/* MAIN MARKETPLACE DESTINATION */}
-        {/* ------------------------------------------------- */}
+        {/* ============================================= */}
+        {/* ONE FARM MARKETPLACE DESTINATION */}
+        {/* ============================================= */}
 
         <View style={styles.marketplaceSection}>
-          <View style={styles.marketplaceHeading}>
-            <View>
-              <Text style={styles.marketplaceEyebrow}>
-                DISCOVER OPPORTUNITIES
-              </Text>
+          <View style={styles.sectionIntro}>
+            <Text style={styles.marketplaceEyebrow}>
+              THE AGRICULTURAL MARKETPLACE
+            </Text>
 
-              <Text style={styles.marketplaceTitle}>
-                Farm Marketplace
-              </Text>
+            <Text style={styles.marketplaceTitle}>
+              Everything starts here.
+            </Text>
 
-              <Text style={styles.marketplaceSubtitle}>
-                Everything agriculture, in one place.
-              </Text>
-            </View>
-
-            <View style={styles.marketplaceSmallIcon}>
-              <Text style={{ fontSize: 27 }}>🛒</Text>
-            </View>
+            <Text style={styles.marketplaceSubtitle}>
+              One destination for buying, selling and connecting.
+            </Text>
           </View>
 
           <TouchableOpacity
-            activeOpacity={0.85}
+            activeOpacity={0.88}
             onPress={() => navigate("/farm/marketplace")}
             style={styles.marketplaceCard}
           >
-            <View style={styles.marketplaceCardTop}>
+            <View style={styles.marketplaceTop}>
               <View style={styles.marketplaceMainIcon}>
                 <Text style={styles.marketplaceMainEmoji}>
                   🌾
                 </Text>
               </View>
 
-              <View style={styles.marketplaceLiveBadge}>
+              <View style={styles.marketplaceBadge}>
                 <View style={styles.liveDot} />
-                <Text style={styles.marketplaceLiveText}>
+                <Text style={styles.marketplaceBadgeText}>
                   EXPLORE MARKET
                 </Text>
               </View>
             </View>
 
             <Text style={styles.marketplaceCardTitle}>
-              Buy. Sell. Grow.
+              Farm Marketplace
             </Text>
 
             <Text style={styles.marketplaceCardDescription}>
-              Discover farm produce, livestock, poultry,
-              seeds, equipment and agricultural services.
-              Connect directly with farmers and suppliers.
+              Buy farm produce, sell your products, discover
+              suppliers and connect directly with farmers.
             </Text>
 
-            <View style={styles.marketplaceFeatures}>
-              <View style={styles.featureItem}>
-                <Text style={styles.featureEmoji}>🛍️</Text>
-                <Text style={styles.featureText}>
-                  Buy Produce
-                </Text>
-              </View>
-
-              <View style={styles.featureDivider} />
-
-              <View style={styles.featureItem}>
-                <Text style={styles.featureEmoji}>🌱</Text>
-                <Text style={styles.featureText}>
-                  Sell Produce
-                </Text>
-              </View>
-
-              <View style={styles.featureDivider} />
-
-              <View style={styles.featureItem}>
-                <Text style={styles.featureEmoji}>🤝</Text>
-                <Text style={styles.featureText}>
-                  Connect
-                </Text>
-              </View>
-            </View>
+           
 
             <View style={styles.marketplaceButton}>
               <Text style={styles.marketplaceButtonText}>
@@ -322,9 +267,10 @@ export default function FarmTab() {
             <View style={styles.marketplaceDecoration} />
           </TouchableOpacity>
         </View>
-        {/* ------------------------------------------------- */}
+
+        {/* ============================================= */}
         {/* FARM ORDERS */}
-        {/* ------------------------------------------------- */}
+        {/* ============================================= */}
 
         <View style={styles.ordersSection}>
           <TouchableOpacity
@@ -361,115 +307,39 @@ export default function FarmTab() {
           </TouchableOpacity>
         </View>
 
-        {/* ------------------------------------------------- */}
-        {/* QUICK FARM MANAGEMENT */}
-        {/* ------------------------------------------------- */}
-
-        <View style={styles.quickSection}>
-          <View style={styles.quickHeading}>
-            <Text style={styles.quickTitle}>
-              Manage Your Farm
-            </Text>
-
-            <Text style={styles.quickSubtitle}>
-              Your essential farm management tools
-            </Text>
-          </View>
-
-          <View style={styles.quickGrid}>
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => navigate("/farm/my")}
-              style={styles.quickCard}
-            >
-              <View style={[styles.quickIcon, { backgroundColor: "#EAF1FF" }]}>
-                <Text style={styles.quickEmoji}>🏡</Text>
-              </View>
-
-              <Text style={styles.quickCardTitle}>
-                My Farm
-              </Text>
-
-              <Text style={styles.quickCardDescription}>
-                Manage profile
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => navigate("/farm/add-stock")}
-              style={styles.quickCard}
-            >
-              <View style={[styles.quickIcon, { backgroundColor: "#F1EAFE" }]}>
-                <Text style={styles.quickEmoji}>📦</Text>
-              </View>
-
-              <Text style={styles.quickCardTitle}>
-                Add Stock
-              </Text>
-
-              <Text style={styles.quickCardDescription}>
-                List products
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => navigate("/farm/create")}
-              style={styles.quickCard}
-            >
-              <View style={[styles.quickIcon, { backgroundColor: "#E7F6EC" }]}>
-                <Text style={styles.quickEmoji}>🌱</Text>
-              </View>
-
-              <Text style={styles.quickCardTitle}>
-                Create Farm
-              </Text>
-
-              <Text style={styles.quickCardDescription}>
-                Register farm
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* ------------------------------------------------- */}
-        {/* FARM MANAGEMENT */}
-        {/* ------------------------------------------------- */}
+        {/* ============================================= */}
+        {/* FARM MANAGEMENT - ONE SECTION ONLY */}
+        {/* ============================================= */}
 
         {renderSection(
           "Farm Management",
-          "Manage your farm operations and information",
+          "Everything you need to manage your farm",
           "#16834A",
-          managementActions
+          MANAGEMENT_ACTIONS
         )}
 
-        {/* ------------------------------------------------- */}
+        {/* ============================================= */}
         {/* BUSINESS GROWTH */}
-        {/* ------------------------------------------------- */}
+        {/* ============================================= */}
 
         {renderSection(
           "Grow Your Farm Business",
           "Promote your business and reach more customers",
           "#D69E24",
-          growthActions
+          GROWTH_ACTIONS
         )}
 
-        {/* ------------------------------------------------- */}
+        {/* ============================================= */}
         {/* FOOTER */}
-        {/* ------------------------------------------------- */}
+        {/* ============================================= */}
 
         <View style={styles.footer}>
           <View style={styles.footerLogoRow}>
-            <Text style={styles.footerLogo}>
-              NASARA
-            </Text>
+            <Text style={styles.footerLogo}>NASARA</Text>
 
             <View style={styles.footerLogoDivider} />
 
-            <Text style={styles.footerFarm}>
-              FARM
-            </Text>
+            <Text style={styles.footerFarm}>FARM</Text>
           </View>
 
           <Text style={styles.footerDescription}>
@@ -477,7 +347,7 @@ export default function FarmTab() {
           </Text>
 
           <Text style={styles.footerCopyright}>
-            AGRICULTURE • OPPORTUNITY • GROWTH
+            AGRICULTURE  •  OPPORTUNITY  •  GROWTH
           </Text>
         </View>
       </ScrollView>
@@ -485,9 +355,9 @@ export default function FarmTab() {
   );
 }
 
-// ---------------------------------------------------------
+// =========================================================
 // STYLES
-// ---------------------------------------------------------
+// =========================================================
 
 const styles = StyleSheet.create({
   container: {
@@ -515,10 +385,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-  },
-
-  heroText: {
-    flex: 1,
   },
 
   heroEyebrow: {
@@ -567,18 +433,15 @@ const styles = StyleSheet.create({
     maxWidth: 320,
   },
 
-  heroFooter: {
-    marginTop: 19,
-    flexDirection: "row",
-  },
-
   heroBadge: {
+    alignSelf: "flex-start",
     backgroundColor: "#24364D",
     paddingVertical: 9,
     paddingHorizontal: 13,
     borderRadius: 7,
     borderLeftWidth: 3,
     borderLeftColor: "#D9B45B",
+    marginTop: 19,
   },
 
   heroBadgeText: {
@@ -610,17 +473,14 @@ const styles = StyleSheet.create({
     bottom: -57,
   },
 
-  // MARKETPLACE SECTION
+  // MARKETPLACE
 
   marketplaceSection: {
-    marginTop: 24,
+    marginTop: 25,
     marginHorizontal: 16,
   },
 
-  marketplaceHeading: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
+  sectionIntro: {
     marginBottom: 14,
   },
 
@@ -635,22 +495,13 @@ const styles = StyleSheet.create({
     color: "#17263A",
     fontSize: 21,
     fontWeight: "900",
-    marginTop: 5,
+    marginTop: 6,
   },
 
   marketplaceSubtitle: {
     color: "#84909D",
     fontSize: 11,
-    marginTop: 4,
-  },
-
-  marketplaceSmallIcon: {
-    width: 49,
-    height: 49,
-    borderRadius: 16,
-    backgroundColor: "#FFF3D7",
-    justifyContent: "center",
-    alignItems: "center",
+    marginTop: 5,
   },
 
   marketplaceCard: {
@@ -662,7 +513,7 @@ const styles = StyleSheet.create({
     borderColor: "#B89549",
   },
 
-  marketplaceCardTop: {
+  marketplaceTop: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
@@ -683,7 +534,7 @@ const styles = StyleSheet.create({
     fontSize: 27,
   },
 
-  marketplaceLiveBadge: {
+  marketplaceBadge: {
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: "#263F50",
@@ -700,7 +551,7 @@ const styles = StyleSheet.create({
     marginRight: 7,
   },
 
-  marketplaceLiveText: {
+  marketplaceBadgeText: {
     color: "#D9E8DD",
     fontSize: 8,
     fontWeight: "900",
@@ -790,6 +641,7 @@ const styles = StyleSheet.create({
     right: -65,
     top: 90,
   },
+
   // FARM ORDERS
 
   ordersSection: {
@@ -806,10 +658,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     shadowColor: "#101D32",
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
+    shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.04,
     shadowRadius: 5,
     elevation: 2,
@@ -879,73 +728,6 @@ const styles = StyleSheet.create({
     fontWeight: "900",
   },
 
-  // QUICK ACCESS
-
-  quickSection: {
-    marginTop: 27,
-    marginHorizontal: 16,
-  },
-
-  quickHeading: {
-    marginBottom: 13,
-  },
-
-  quickTitle: {
-    color: "#17263A",
-    fontSize: 18,
-    fontWeight: "900",
-  },
-
-  quickSubtitle: {
-    color: "#84909D",
-    fontSize: 10,
-    marginTop: 5,
-  },
-
-  quickGrid: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-
-  quickCard: {
-    width: "31.5%",
-    minHeight: 125,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: "#E8EBEF",
-    paddingVertical: 13,
-    paddingHorizontal: 6,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  quickIcon: {
-    width: 43,
-    height: 43,
-    borderRadius: 14,
-    justifyContent: "center",
-    alignItems: "center",
-    marginBottom: 9,
-  },
-
-  quickEmoji: {
-    fontSize: 22,
-  },
-
-  quickCardTitle: {
-    color: "#20334A",
-    fontSize: 11,
-    fontWeight: "900",
-  },
-
-  quickCardDescription: {
-    color: "#8B96A2",
-    fontSize: 9,
-    marginTop: 5,
-    textAlign: "center",
-  },
-
   // SECTIONS
 
   section: {
@@ -964,10 +746,6 @@ const styles = StyleSheet.create({
     height: 39,
     borderRadius: 5,
     marginRight: 11,
-  },
-
-  sectionHeadingText: {
-    flex: 1,
   },
 
   sectionTitle: {
@@ -997,14 +775,6 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     borderBottomWidth: 1,
     borderBottomColor: "#EEF0F3",
-  },
-
-  firstAction: {
-    paddingTop: 12,
-  },
-
-  lastAction: {
-    borderBottomWidth: 0,
   },
 
   actionIcon: {

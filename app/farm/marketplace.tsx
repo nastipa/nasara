@@ -45,7 +45,6 @@ const FARM_CATEGORIES = [
   "Crops",
   "Livestock",
   "Poultry",
-  "Eggs",
   "Fish",
   "Seeds",
   "Fertilizer",
@@ -62,7 +61,6 @@ const CATEGORY_ICONS: Record<string, string> = {
   Crops: "🌽",
   Livestock: "🐄",
   Poultry: "🐔",
-  Eggs: "🥚",
   Fish: "🐟",
   Seeds: "🌱",
   Fertilizer: "🧪",
@@ -748,6 +746,76 @@ export default function FarmMarketplaceScreen() {
           </View>
         </View>
       </LinearGradient>
+
+      {/* BUYER REQUESTS ENTRY */}
+<TouchableOpacity
+  activeOpacity={0.9}
+  onPress={() => router.push("/farm/requests")}
+  style={{
+    backgroundColor: "#EAF4EC",
+    borderWidth: 1,
+    borderColor: "#C9E3CF",
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  }}
+>
+  <View style={{ flex: 1 }}>
+    <Text
+      style={{
+        color: "#07865B",
+        fontSize: 10,
+        fontWeight: "900",
+      }}
+    >
+      BUYER REQUESTS
+    </Text>
+
+    <Text
+      style={{
+        color: "#101D38",
+        fontSize: 14,
+        fontWeight: "900",
+        marginTop: 4,
+      }}
+    >
+      Find what buyers need
+    </Text>
+
+    <Text
+      style={{
+        color: "#657466",
+        fontSize: 10,
+        marginTop: 4,
+      }}
+    >
+      Browse requests and connect with buyers directly.
+    </Text>
+  </View>
+
+  <View
+    style={{
+      backgroundColor: "#07865B",
+      paddingHorizontal: 13,
+      paddingVertical: 10,
+      borderRadius: 9,
+      marginLeft: 10,
+    }}
+  >
+    <Text
+      style={{
+        color: "#FFFFFF",
+        fontSize: 10,
+        fontWeight: "900",
+      }}
+    >
+      EXPLORE →
+    </Text>
+  </View>
+</TouchableOpacity>
 
       {/* SEARCH */}
       <View style={styles.searchContainer}>
