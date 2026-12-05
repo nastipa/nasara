@@ -253,8 +253,23 @@ const sections: AdminSection[] = [
       icon: "🌾",
       description: "Verify farmers' 5% Farm Order commission payments",
     },
+    
   ],
+  
 },
+ {
+    title: "Platform Analytics",
+    icon: "📈",
+    items: [
+      {
+        label: "Analytics",
+        route: "/(admin)/analytics",
+        icon: "📈",
+      },
+    ],
+  },
+  
+
 ];
 
 export default function AdminDashboard() {
