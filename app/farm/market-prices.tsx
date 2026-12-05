@@ -85,6 +85,8 @@ type MarketComparison = {
   latestDate: string;
 };
 
+
+
 type PriceTrendPoint = {
   date: string;
   median: number;
@@ -964,7 +966,7 @@ const withdrawReport = (item: PriceRecord) => {
 };
 
 // ======================================================
-// CONFIRM WITHDRAWAL
+// PERMANENTLY DELETE OWN PRICE REPORT
 // ======================================================
 
 const confirmWithdrawReport = async () => {
@@ -983,13 +985,28 @@ const confirmWithdrawReport = async () => {
       return;
     }
 
-    const { error } = await (supabase as any)
+    if (reportToWithdraw.submitted_by !== user.id) {
+      showMessage(
+        "Not permitted",
+        "You can only delete your own price reports."
+      );
+      return;
+    }
+
+    const { data: deletedRows, error } = await (supabase as any)
       .from("farm_market_prices")
-      .update({ status: "withdrawn" })
+      .delete()
       .eq("id", reportToWithdraw.id)
-      .eq("submitted_by", user.id);
+      .eq("submitted_by", user.id)
+      .select("id");
 
     if (error) throw error;
+
+    if (!deletedRows || deletedRows.length === 0) {
+      throw new Error(
+        "The report was not deleted. Please check the DELETE RLS policy."
+      );
+    }
 
     setPrices((previous) =>
       previous.filter(
@@ -1001,21 +1018,20 @@ const confirmWithdrawReport = async () => {
     setReportToWithdraw(null);
 
     showMessage(
-      "Report withdrawn",
-      "Your price report is no longer publicly visible."
+      "Report deleted",
+      "Your price report has been permanently deleted."
     );
   } catch (error: any) {
-    console.log("Withdraw report error:", error);
+    console.log("Delete price report error:", error);
 
     showMessage(
-      "Unable to withdraw report",
+      "Unable to delete report",
       error?.message || "Please try again."
     );
   } finally {
     setWithdrawing(false);
   }
 };
-
   // ======================================================
   // REUSABLE CHIP
   // ======================================================
@@ -1861,7 +1877,7 @@ const confirmWithdrawReport = async () => {
                   fontWeight: "900",
                 }}
               >
-                WITHDRAW
+               DELETE
               </Text>
             </TouchableOpacity>
           </View>
@@ -2940,7 +2956,7 @@ const confirmWithdrawReport = async () => {
           fontWeight: "900",
         }}
       >
-        Withdraw price report?
+        Permanently delete price report?
       </Text>
 
       <Text
@@ -3011,7 +3027,7 @@ const confirmWithdrawReport = async () => {
                 fontWeight: "900",
               }}
             >
-              WITHDRAW
+              DELETE
             </Text>
           )}
         </TouchableOpacity>
