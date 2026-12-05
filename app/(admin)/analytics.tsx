@@ -967,7 +967,7 @@ export default function Analytics() {
           </Text>
 
           <Text style={styles.valuationTitle}>
-            National-Scale Ambition
+            National-Scale 
           </Text>
 
           <Text style={styles.valuation}>
