@@ -238,7 +238,7 @@ const getMedian = (values: number[]) => {
 export default function FarmMarketPricesScreen() {
   const router = useRouter();
 
-  const [loading, setLoading] = useState(true);
+ 
   const [refreshing, setRefreshing] = useState(false);
 
   const [regions, setRegions] = useState<Region[]>([]);
@@ -386,7 +386,7 @@ const [withdrawing, setWithdrawing] = useState(false);
         error?.message || "Please check your internet connection."
       );
     } finally {
-      setLoading(false);
+     
       setRefreshing(false);
     }
   }, []);
@@ -1886,42 +1886,7 @@ const confirmWithdrawReport = async () => {
     );
   };
 
-  // ======================================================
-  // LOADING SCREEN
-  // ======================================================
-
-  if (loading) {
-    return (
-      <View
-        style={{
-          flex: 1,
-          backgroundColor: COLORS.background,
-          justifyContent: "center",
-          alignItems: "center",
-        }}
-      >
-        <StatusBar barStyle="dark-content" />
-
-        <Text style={{ fontSize: 42 }}>📊</Text>
-
-        <ActivityIndicator
-          size="large"
-          color={COLORS.primary}
-          style={{ marginTop: 15 }}
-        />
-
-        <Text
-          style={{
-            color: COLORS.primary,
-            fontWeight: "800",
-            marginTop: 12,
-          }}
-        >
-          Loading Ghana market prices...
-        </Text>
-      </View>
-    );
-  }
+  
 
   // ======================================================
   // MAIN SCREEN

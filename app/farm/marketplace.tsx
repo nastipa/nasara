@@ -376,7 +376,7 @@ export default function FarmMarketplaceScreen() {
   const { width: screenWidth } = useWindowDimensions();
 
   const [products, setProducts] = useState<MarketplaceProduct[]>([]);
-  const [loading, setLoading] = useState(true);
+  
   const [refreshing, setRefreshing] = useState(false);
 
   const [search, setSearch] = useState("");
@@ -519,12 +519,12 @@ const [selectedCategory, setSelectedCategory] = useState("All");
   // ---------------------------------------------------
   // INITIAL LOAD
   // ---------------------------------------------------
-
-  useEffect(() => {
-    loadCurrentUser();
-    fetchProducts().finally(() => setLoading(false));
-  }, [loadCurrentUser, fetchProducts]);
-
+useEffect(() => {
+  // Open the marketplace immediately.
+  // Load account information and products in the background.
+  loadCurrentUser();
+  fetchProducts();
+}, [loadCurrentUser, fetchProducts]);
   // ---------------------------------------------------
   // REFRESH
   // ---------------------------------------------------
@@ -1137,39 +1137,7 @@ const filteredProducts = useMemo(() => {
     </View>
   );
 
-  // ---------------------------------------------------
-  // LOADING SCREEN
-  // ---------------------------------------------------
-
-  if (loading) {
-    return (
-      <View style={styles.loadingScreen}>
-        <StatusBar
-          barStyle="light-content"
-          backgroundColor={NAVY}
-        />
-
-        <View style={styles.loadingLogo}>
-          <Text style={styles.loadingLogoText}>🌾</Text>
-        </View>
-
-        <Text style={styles.loadingTitle}>
-          NASARA FARM
-        </Text>
-
-        <ActivityIndicator
-          size="large"
-          color={GOLD}
-          style={{ marginTop: 20 }}
-        />
-
-        <Text style={styles.loadingSubtitle}>
-          Discovering farm products...
-        </Text>
-      </View>
-    );
-  }
-
+ 
   // ---------------------------------------------------
   // MAIN PRODUCT LIST
   // ---------------------------------------------------

@@ -219,7 +219,7 @@ export default function FarmOrdersScreen() {
   const router = useRouter();
 
   const [orders, setOrders] = useState<FarmOrder[]>([]);
-  const [loading, setLoading] = useState(true);
+ 
   const [refreshing, setRefreshing] = useState(false);
   const [workingOrderId, setWorkingOrderId] = useState<string | null>(null);
 
@@ -388,11 +388,11 @@ export default function FarmOrdersScreen() {
   // ---------------------------------------------------
   // INITIAL LOAD
   // ---------------------------------------------------
-
-  useEffect(() => {
-    fetchOrders().finally(() => setLoading(false));
-  }, [fetchOrders]);
-
+useEffect(() => {
+  // Open Farm Orders immediately.
+  // Fetch transactions in the background.
+  fetchOrders();
+}, [fetchOrders]);
   // ---------------------------------------------------
   // REFRESH
   // ---------------------------------------------------
@@ -701,38 +701,7 @@ export default function FarmOrdersScreen() {
     ]
   );
 
-  // ---------------------------------------------------
-  // LOADING SCREEN
-  // ---------------------------------------------------
-
-  if (loading) {
-    return (
-      <View style={styles.loadingScreen}>
-        <StatusBar
-          barStyle="light-content"
-          backgroundColor={NAVY}
-        />
-
-        <View style={styles.loadingLogo}>
-          <Text style={styles.loadingLogoText}>📋</Text>
-        </View>
-
-        <Text style={styles.loadingTitle}>
-          FARM ORDERS
-        </Text>
-
-        <ActivityIndicator
-          size="large"
-          color={GOLD}
-          style={{ marginTop: 20 }}
-        />
-
-        <Text style={styles.loadingSubtitle}>
-          Loading your farm transactions...
-        </Text>
-      </View>
-    );
-  }
+ 
 
   // ---------------------------------------------------
   // MAIN SCREEN

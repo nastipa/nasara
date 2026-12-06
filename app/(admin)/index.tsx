@@ -202,11 +202,18 @@ const sections: AdminSection[] = [
         route: "/(admin)/add-admin",
         icon: "➕",
       },
+
       {
         label: "Remove Admin",
         route: "/(admin)/remove-admin",
         icon: "➖",
       },
+      {
+  label: "Create Hospital Admin",
+  route: "/(hospital-admin)/create-hospital-admin",
+  icon: "🏥",
+  description: "Register and manage hospital administrators",
+},
       {
         label: "Restaurant Owners",
         route: "/(admin)/add-restaurant-owner",

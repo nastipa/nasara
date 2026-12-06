@@ -6,16 +6,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Platform,
-  StyleSheet,
-  View,
 } from "react-native";
 
 import ReelsFeed from "../../components/ReelsFeed";
-import { supabase } from "../../lib/supabase";
 import { getUserSafe } from "../../lib/auth";
+import { supabase } from "../../lib/supabase";
 
 // =========================================================
 // 🟢 CONFIGURATION
@@ -39,7 +36,6 @@ export default function Reels() {
     useState<ReelFeedMode>("for_you");
 
   const [page, setPage] = useState(0);
-  const [loading, setLoading] = useState(true);
   const [activeIndex, setActiveIndex] = useState(0);
 
   const [userId, setUserId] = useState<string | null>(null);
@@ -167,7 +163,6 @@ export default function Reels() {
       const currentMode = feedModeRef.current;
 
       if (!currentUserId) {
-        setLoading(false);
         return;
       }
 
@@ -199,7 +194,6 @@ export default function Reels() {
             setPage(0);
           }
 
-          setLoading(false);
           return;
         }
 
@@ -248,7 +242,6 @@ export default function Reels() {
 
         pageRef.current = currentPage;
         setPage(currentPage);
-        setLoading(false);
       } catch (error) {
         console.log("REELS LOAD ERROR:", error);
       } finally {
@@ -276,7 +269,6 @@ export default function Reels() {
     setPage(0);
     setPosts([]);
     setActiveIndex(0);
-    setLoading(true);
 
     loadPosts(true);
   }, [feedMode, userId, loadPosts]);
@@ -392,7 +384,7 @@ export default function Reels() {
   // =====================================================
 
   const handleLoadMore = () => {
-    if (loadingMore.current || loading) return;
+    if (loadingMore.current) return;
 
     pageRef.current += 1;
     setPage(pageRef.current);
@@ -461,18 +453,6 @@ export default function Reels() {
   };
 
   // =====================================================
-  // 🟣 LOADER
-  // =====================================================
-
-  if (loading && posts.length === 0) {
-    return (
-      <View style={styles.loader}>
-        <ActivityIndicator size="large" color="#D6A83F" />
-      </View>
-    );
-  }
-
-  // =====================================================
   // 🟢 REELS INTERFACE
   // =====================================================
 
@@ -488,16 +468,3 @@ export default function Reels() {
     />
   );
 }
-
-// =========================================================
-// 🟢 STYLES
-// =========================================================
-
-const styles = StyleSheet.create({
-  loader: {
-    flex: 1,
-    backgroundColor: "#000000",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-});

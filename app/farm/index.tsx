@@ -8,14 +8,13 @@ import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 
 import {
-  ActivityIndicator,
   FlatList,
   RefreshControl,
   ScrollView,
   Text,
   TextInput,
   TouchableOpacity,
-  View,
+  View
 } from "react-native";
 
 import { supabase } from "../../lib/supabase";
@@ -44,7 +43,7 @@ const COLORS = {
 export default function FarmIndex() {
   const router = useRouter();
 
-  const [loading, setLoading] = useState(true);
+  const [initialLoadComplete, setInitialLoadComplete] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const [farms, setFarms] = useState<any[]>([]);
@@ -62,7 +61,7 @@ export default function FarmIndex() {
 
   const loadFarms = async () => {
     try {
-      setLoading(true);
+      
 
       // 🌱 GET FARM PROFILES
       const { data, error } = await (supabase as any)
@@ -213,9 +212,9 @@ setFarms(enriched);
     } catch (error) {
       console.log("Farm loading error:", error);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
+  setInitialLoadComplete(true);
+  setRefreshing(false);
+}
   };
 
   // 🔄 ==========================================
@@ -695,52 +694,7 @@ setFarms(enriched);
     </View>
   );
 
-  // ⏳ ==========================================
-  // ⏳ LOADING SCREEN
-  // ⏳ ==========================================
-
-  if (loading) {
-    return (
-      <View
-        style={{
-          flex: 1,
-          backgroundColor: COLORS.background,
-          justifyContent: "center",
-          alignItems: "center",
-        }}
-      >
-        <View
-          style={{
-            width: 75,
-            height: 75,
-            borderRadius: 25,
-            backgroundColor: COLORS.lightGreen,
-            justifyContent: "center",
-            alignItems: "center",
-          }}
-        >
-          <Text style={{ fontSize: 35 }}>🌾</Text>
-        </View>
-
-        <ActivityIndicator
-          size="large"
-          color={COLORS.primary}
-          style={{ marginTop: 18 }}
-        />
-
-        <Text
-          style={{
-            color: COLORS.primary,
-            fontWeight: "700",
-            marginTop: 12,
-          }}
-        >
-          Discovering farms...
-        </Text>
-      </View>
-    );
-  }
-
+ 
   // 🌾 ==========================================
   // 🌾 MAIN SCREEN UI
   // 🌾 ==========================================
