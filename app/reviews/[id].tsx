@@ -348,6 +348,7 @@ export default function ItemReviewsScreen() {
   );
 }
 
+
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
