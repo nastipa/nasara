@@ -59,6 +59,9 @@ export default function FarmProductScreen() {
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [saved, setSaved] = useState(false);
   const [saveCount, setSaveCount] = useState(0);
+  const isOrderableListing = ["product", "produce", "input"].includes(
+  product?.listing_type
+);
  
 
   // ------------------------------------------------------------
@@ -433,7 +436,7 @@ export default function FarmProductScreen() {
       return;
     }
 
-    if (!product || product.listing_type !== "product") {
+   if (!product || !["product", "produce", "input"].includes(product.listing_type)) {
     showMessage(
         "Unavailable",
         "Only listed farm products can be ordered."
@@ -758,7 +761,7 @@ export default function FarmProductScreen() {
           </Text>
         )}
 
-        {product.listing_type === "product" ? (
+       {isOrderableListing ? (
           <Text
             style={{
               color: "#cbd5e1",
@@ -808,9 +811,9 @@ export default function FarmProductScreen() {
         {/* FARM ORDER CHECKOUT */}
         {/* -------------------------------------------------- */}
 
-        {product.listing_type === "product" &&
-          !product.is_sold &&
-          currentUser?.id !== product.user_id && (
+       {isOrderableListing &&
+  !product.is_sold &&
+  currentUser?.id !== product.user_id && (
             <View
               style={{
                 backgroundColor: "#1e293b",
