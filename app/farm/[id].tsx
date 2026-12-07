@@ -421,13 +421,10 @@ export default function FarmProfileScreen() {
 
       // LOAD FARM INFORMATION
       await Promise.all([
-        loadStocks(farmData.id, active),
-        loadFollowers(farmData.id, active),
-        loadFarmRating(farmData.user_id, active),
-        user
-          ? checkFollow(user.id, farmData.id, active)
-          : Promise.resolve(),
-      ]);
+  loadStocks(farmData.id, active),
+  loadFollowers(farmData.id, active),
+  loadFarmRating(farmData.user_id, active),
+]);
     } catch (error: any) {
       console.log("Farm profile loading error:", error);
 
@@ -660,67 +657,192 @@ export default function FarmProfileScreen() {
   // OPEN FARM CHAT
   // ====================================================
 
-  const openChat = async () => {
-    if (!currentUser) {
+ const openFarmChat = async () => {
+  try {
+    const {
+      data: { user: currentUser },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !currentUser) {
       router.push("/(auth)/login");
       return;
     }
 
-    if (!farm) return;
+    const currentUserId = currentUser.id;
+    const farmerId = farm?.user_id;
 
-    if (currentUser.id === farm.user_id) {
-      showMessage(
-        "Your Farm",
-        "This is your farm. You cannot start a chat with yourself."
-      );
+    if (!farmerId) {
+      showMessage("Chat unavailable", "We could not identify this farm owner.");
       return;
     }
 
-    try {
-      const { data: existing, error: existingError } =
+    if (currentUserId === farmerId) {
+      showMessage("Notice", "You cannot chat with yourself.");
+      return;
+    }
+
+    let room: any = null;
+
+    // 1. FIND EXISTING ROOM: CURRENT USER -> FARM OWNER
+    const { data: directRoom, error: directError } =
+      await (supabase as any)
+        .from("chat_rooms")
+        .select("id")
+        .eq("buyer_id", currentUserId)
+        .eq("seller_id", farmerId)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+    if (directError) {
+      console.log("Farm direct chat lookup:", directError);
+      showMessage("Chat Error", directError.message);
+      return;
+    }
+
+    room = directRoom;
+
+    // 2. FIND EXISTING ROOM: FARM OWNER -> CURRENT USER
+    if (!room) {
+      const { data: reverseRoom, error: reverseError } =
         await (supabase as any)
           .from("chat_rooms")
-          .select("*")
-          .eq("seller_id", farm.user_id)
-          .eq("buyer_id", currentUser.id)
-          .is("item_id", null)
+          .select("id")
+          .eq("buyer_id", farmerId)
+          .eq("seller_id", currentUserId)
+          .order("created_at", { ascending: false })
+          .limit(1)
           .maybeSingle();
 
-      if (existingError) throw existingError;
-
-      let roomId = existing?.id;
-
-      if (!roomId) {
-        const { data: room, error: roomError } =
-          await (supabase as any)
-            .from("chat_rooms")
-            .insert({
-              seller_id: farm.user_id,
-              buyer_id: currentUser.id,
-            })
-            .select()
-            .single();
-
-        if (roomError) throw roomError;
-
-        roomId = room.id;
+      if (reverseError) {
+        console.log("Farm reverse chat lookup:", reverseError);
+        showMessage("Chat Error", reverseError.message);
+        return;
       }
 
-      router.push({
-        pathname: "/chat/[id]",
-        params: {
-          id: String(roomId),
-        },
-      });
-    } catch (error: any) {
-      console.log("Open farm chat error:", error);
-
-      showMessage(
-        "Could Not Open Chat",
-        error?.message || "Please try again."
-      );
+      room = reverseRoom;
     }
-  };
+
+    // 3. CREATE A ROOM ONLY WHEN NO EXISTING ROOM IS FOUND
+    if (!room) {
+      const { data: newRoom, error: createError } =
+        await (supabase as any)
+          .from("chat_rooms")
+          .insert({
+            buyer_id: currentUserId,
+            seller_id: farmerId,
+          })
+          .select("id")
+          .single();
+
+      if (createError) {
+        console.log("Farm chat creation error:", createError);
+
+        // Another request may have created the room at the same time.
+        // Recover by searching in BOTH directions again.
+        if (createError.code === "23505") {
+          const { data: retryDirect, error: retryDirectError } =
+            await (supabase as any)
+              .from("chat_rooms")
+              .select("id")
+              .eq("buyer_id", currentUserId)
+              .eq("seller_id", farmerId)
+              .order("created_at", { ascending: false })
+              .limit(1)
+              .maybeSingle();
+
+          if (retryDirectError) {
+            console.log("Farm duplicate recovery:", retryDirectError);
+            showMessage("Chat Error", retryDirectError.message);
+            return;
+          }
+
+          room = retryDirect;
+
+          if (!room) {
+            const { data: retryReverse, error: retryReverseError } =
+              await (supabase as any)
+                .from("chat_rooms")
+                .select("id")
+                .eq("buyer_id", farmerId)
+                .eq("seller_id", currentUserId)
+                .order("created_at", { ascending: false })
+                .limit(1)
+                .maybeSingle();
+
+            if (retryReverseError) {
+              console.log("Farm reverse recovery:", retryReverseError);
+              showMessage("Chat Error", retryReverseError.message);
+              return;
+            }
+
+            room = retryReverse;
+          }
+
+          if (!room) {
+            showMessage(
+              "Chat Error",
+              "The existing conversation could not be found. Please try again."
+            );
+            return;
+          }
+        } else {
+          showMessage("Chat Failed", createError.message);
+          return;
+        }
+      } else {
+        room = newRoom;
+      }
+    }
+
+    // 4. ADD AN OPENING MESSAGE ONLY IF IT DOES NOT ALREADY EXIST
+    const openingMessage =
+      "Hello, I'm interested in your farm on Nasara. I'd like to know more about your products and services.";
+
+    const { data: existingMessage, error: messageCheckError } =
+      await (supabase as any)
+        .from("messages")
+        .select("id")
+        .eq("room_id", room.id)
+        .eq("sender_id", currentUserId)
+        .eq("text", openingMessage)
+        .limit(1)
+        .maybeSingle();
+
+    if (messageCheckError) {
+      console.log("Farm opening message check:", messageCheckError);
+    } else if (!existingMessage) {
+      const { error: messageInsertError } =
+        await (supabase as any)
+          .from("messages")
+          .insert({
+            room_id: room.id,
+            sender_id: currentUserId,
+            receiver_id: farmerId,
+            text: openingMessage,
+          });
+
+      if (messageInsertError) {
+        console.log("Farm opening message error:", messageInsertError);
+      }
+    }
+
+    // 5. OPEN THE EXISTING OR NEW CHAT
+    router.push({
+      pathname: "/chat/[id]",
+      params: { id: String(room.id) },
+    });
+
+  } catch (error: any) {
+    console.log("Open farm chat error:", error);
+
+    showMessage(
+      "Chat Error",
+      error?.message || "Could not open the farm conversation."
+    );
+  }
+};
 
   // ====================================================
   // NAVIGATION HELPERS
@@ -1185,125 +1307,101 @@ export default function FarmProfileScreen() {
           </View>
         </View>
 
+       {/* ==========================================
+    CHAT WITH FARM
+========================================== */}
+
+{!isOwner && (
+  <View style={styles.actionContainer}>
+    <TouchableOpacity
+      activeOpacity={0.85}
+      onPress={openFarmChat}
+      style={styles.chatButton}
+    >
+      <Text style={styles.chatButtonText}>
+        💬 Chat With Farm
+      </Text>
+    </TouchableOpacity>
+  </View>
+)}
         {/* ==========================================
-            FOLLOW AND CHAT
-        ========================================== */}
+    FARM GROWTH OPTIONS
+    OWNER ONLY
+========================================== */}
 
-        {!isOwner && (
-          <View style={styles.actionContainer}>
-            <TouchableOpacity
-              activeOpacity={0.85}
-              disabled={followBusy}
-              onPress={toggleFollow}
-              style={[
-                styles.followButton,
-                following && styles.followingButton,
-              ]}
-            >
-              {followBusy ? (
-                <ActivityIndicator
-                  color={following ? NAVY : WHITE}
-                />
-              ) : (
-                <Text
-                  style={[
-                    styles.followButtonText,
-                    following && styles.followingButtonText,
-                  ]}
-                >
-                  {following
-                    ? "✓ Following Farm"
-                    : "+ Follow Farm"}
-                </Text>
-              )}
-            </TouchableOpacity>
+{isOwner && (
+  <>
+    <View style={styles.sectionHeader}>
+      <Text style={styles.sectionTitle}>
+        Farm Opportunities
+      </Text>
 
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={openChat}
-              style={styles.chatButton}
-            >
-              <Text style={styles.chatButtonText}>
-                💬 Chat With Farm
-              </Text>
-            </TouchableOpacity>
-          </View>
-        )}
+      <Text style={styles.sectionSubtitle}>
+        Increase your visibility and credibility
+      </Text>
+    </View>
 
-        {/* ==========================================
-            FARM GROWTH OPTIONS
-        ========================================== */}
+    <View style={styles.opportunitiesContainer}>
+      <TouchableOpacity
+        activeOpacity={0.85}
+        onPress={() => router.push("/farm/boost")}
+        style={styles.opportunityCard}
+      >
+        <View
+          style={[
+            styles.opportunityIconBox,
+            { backgroundColor: GOLD_LIGHT },
+          ]}
+        >
+          <Text style={styles.opportunityIcon}>🚀</Text>
+        </View>
 
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>
-            Farm Opportunities
+        <View style={styles.opportunityText}>
+          <Text style={styles.opportunityTitle}>
+            Boost This Farm
           </Text>
 
-          <Text style={styles.sectionSubtitle}>
-            Increase your visibility and credibility
+          <Text style={styles.opportunityDescription}>
+            Increase farm visibility and reach more buyers
           </Text>
         </View>
 
-        <View style={styles.opportunitiesContainer}>
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={() => router.push("/farm/boost")}
-            style={styles.opportunityCard}
+        <Text style={styles.opportunityArrow}>›</Text>
+      </TouchableOpacity>
+
+      {!isVerified && (
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() =>
+            router.push("/farm/request-verification")
+          }
+          style={styles.opportunityCard}
+        >
+          <View
+            style={[
+              styles.opportunityIconBox,
+              { backgroundColor: "#EAF0FF" },
+            ]}
           >
-            <View
-              style={[
-                styles.opportunityIconBox,
-                { backgroundColor: GOLD_LIGHT },
-              ]}
-            >
-              <Text style={styles.opportunityIcon}>🚀</Text>
-            </View>
+            <Text style={styles.opportunityIcon}>✅</Text>
+          </View>
 
-            <View style={styles.opportunityText}>
-              <Text style={styles.opportunityTitle}>
-                Boost This Farm
-              </Text>
+          <View style={styles.opportunityText}>
+            <Text style={styles.opportunityTitle}>
+              Get Farm Verified
+            </Text>
 
-              <Text style={styles.opportunityDescription}>
-                Increase farm visibility and reach more buyers
-              </Text>
-            </View>
+            <Text style={styles.opportunityDescription}>
+              Build trust and credibility with buyers
+            </Text>
+          </View>
 
-            <Text style={styles.opportunityArrow}>›</Text>
-          </TouchableOpacity>
-
-          {!isVerified && (
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={() =>
-                router.push("/farm/request-verification")
-              }
-              style={styles.opportunityCard}
-            >
-              <View
-                style={[
-                  styles.opportunityIconBox,
-                  { backgroundColor: "#EAF0FF" },
-                ]}
-              >
-                <Text style={styles.opportunityIcon}>✅</Text>
-              </View>
-
-              <View style={styles.opportunityText}>
-                <Text style={styles.opportunityTitle}>
-                  Get Farm Verified
-                </Text>
-
-                <Text style={styles.opportunityDescription}>
-                  Build trust and credibility with buyers
-                </Text>
-              </View>
-
-              <Text style={styles.opportunityArrow}>›</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-
+          <Text style={styles.opportunityArrow}>›</Text>
+        </TouchableOpacity>
+      )}
+    </View>
+  </>
+)}
         {/* ==========================================
             FARM STOCK
         ========================================== */}
