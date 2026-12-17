@@ -2,6 +2,20 @@ import { ScrollViewStyleReset } from "expo-router/html";
 import type { PropsWithChildren } from "react";
 
 export default function Root({ children }: PropsWithChildren) {
+  const websiteStructuredData = {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: "Nasara",
+    alternateName: [
+      "Nasara Ghana",
+      "Nasara Africa",
+    ],
+    url: "https://nasaraapp.vercel.app/",
+    description:
+      "Africa's Digital Business Ecosystem. Discover products, businesses, farmers, services and opportunities across Ghana.",
+    inLanguage: "en",
+  };
+
   return (
     <html lang="en">
       <head>
@@ -12,15 +26,26 @@ export default function Root({ children }: PropsWithChildren) {
           content="width=device-width, initial-scale=1, viewport-fit=cover"
         />
 
-        {/* SEO TITLE */}
+        {/* PRIMARY SEO TITLE */}
         <title>
-          Nasara Ghana – Buy & Sell Products, Find Local Businesses and Farmers
+          Nasara – Africa's Digital Business Ecosystem
         </title>
 
         {/* SEO DESCRIPTION */}
         <meta
           name="description"
-          content="Discover Nasara Ghana, a marketplace connecting buyers, sellers, farmers, traders and local businesses. Explore products and services, discover deals, and connect directly with sellers."
+          content="Discover Nasara, Africa's Digital Business Ecosystem. Buy and sell products, connect with farmers and businesses, explore services, create content and discover opportunities across Ghana."
+        />
+
+        {/* WEBSITE IDENTITY */}
+        <meta
+          name="application-name"
+          content="Nasara"
+        />
+
+        <meta
+          name="author"
+          content="Nasara"
         />
 
         {/* CANONICAL URL */}
@@ -30,7 +55,20 @@ export default function Root({ children }: PropsWithChildren) {
         />
 
         {/* SEARCH ENGINE INDEXING */}
-        <meta name="robots" content="index, follow" />
+        <meta
+          name="robots"
+          content="index, follow, max-image-preview:large"
+        />
+
+        <meta
+          name="googlebot"
+          content="index, follow"
+        />
+
+        {/* GOOGLE WEBSITE STRUCTURED DATA */}
+        <script type="application/ld+json">
+          {JSON.stringify(websiteStructuredData)}
+        </script>
 
         {/* APPLE MOBILE SETTINGS */}
         <meta
@@ -43,15 +81,20 @@ export default function Root({ children }: PropsWithChildren) {
           content="Nasara"
         />
 
+        <meta
+          name="mobile-web-app-capable"
+          content="yes"
+        />
+
         {/* SOCIAL SHARING METADATA */}
         <meta
           property="og:title"
-          content="Nasara Ghana – Buy & Sell Products"
+          content="Nasara – Africa's Digital Business Ecosystem"
         />
 
         <meta
           property="og:description"
-          content="Discover products, farmers, traders, local businesses and services across Ghana with Nasara."
+          content="Buy, sell, connect, create and grow with Nasara. Explore Ghana's digital business ecosystem."
         />
 
         <meta
@@ -66,7 +109,12 @@ export default function Root({ children }: PropsWithChildren) {
 
         <meta
           property="og:site_name"
-          content="Nasara Ghana"
+          content="Nasara"
+        />
+
+        <meta
+          property="og:locale"
+          content="en_GH"
         />
 
         {/* APP ICONS */}
