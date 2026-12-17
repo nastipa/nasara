@@ -26,7 +26,7 @@ export default function Root({ children }: PropsWithChildren) {
         {/* CANONICAL URL */}
         <link
           rel="canonical"
-          href="https://nasara1.vercel.app/"
+          href="https://nasaraapp.vercel.app/"
         />
 
         {/* SEARCH ENGINE INDEXING */}
@@ -56,7 +56,7 @@ export default function Root({ children }: PropsWithChildren) {
 
         <meta
           property="og:url"
-          content="https://nasara1.vercel.app/"
+          content="https://nasaraapp.vercel.app/"
         />
 
         <meta

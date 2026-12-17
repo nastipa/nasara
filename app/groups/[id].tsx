@@ -1886,7 +1886,7 @@ const notifyGroupMembers = async (
       if (error) throw error;
 
       const link =
-        `https://nasara1.vercel.app/join/${data.id}`;
+        `https://nasaraapp.vercel.app/join/${data.id}`;
 
       await Share.share({
         message: `Join my Nasara group:\n${link}`,

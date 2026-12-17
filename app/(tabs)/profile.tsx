@@ -1099,7 +1099,7 @@ export default function ProfileScreen() {
             <TouchableOpacity
               onPress={() =>
                 Share.share({
-                message: `Join Nasara 🚀 using my invite code: ${inviteCode}\nhttps://nasara1.vercel.app`,
+                message: `Join Nasara 🚀 using my invite code: ${inviteCode}\nhttps://nasaraapp.vercel.app`,
                 })
               }
               style={styles.shareInviteButton}

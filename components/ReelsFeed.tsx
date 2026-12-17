@@ -336,7 +336,7 @@ export default function ReelsFeed({
     try {
       await Share.share({
         message:
-          "🔥 Check out this Reel on Nasara!\n\nDiscover more on Nasara:\nhttps://nasara1.vercel.app",
+          "🔥 Check out this Reel on Nasara!\n\nDiscover more on Nasara:\nhttps://nasaraapp.vercel.app",
       });
     } catch (error) {
       console.log("REEL SHARE ERROR:", error);

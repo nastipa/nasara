@@ -627,7 +627,7 @@ const [reviewedMarketplaceOrders, setReviewedMarketplaceOrders] = useState<strin
       setSellerId(user.id);
 
       const uniqueShopUrl =
-        "https://nasara1.vercel.app/sellers/" + user.id;
+        "https://nasaraapp.vercel.app/sellers/" + user.id;
 
       setShopUrl(uniqueShopUrl);
 
