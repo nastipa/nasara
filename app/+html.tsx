@@ -42,7 +42,6 @@ export default function Root({ children }: PropsWithChildren) {
           name="application-name"
           content="Nasara"
         />
-
         <meta
           name="author"
           content="Nasara"
@@ -111,7 +110,6 @@ export default function Root({ children }: PropsWithChildren) {
           property="og:site_name"
           content="Nasara"
         />
-
         <meta
           property="og:locale"
           content="en_GH"
