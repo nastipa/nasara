@@ -104,11 +104,7 @@ const sections: AdminSection[] = [
         route: "/(admin)/logistics",
         icon: "📍",
       },
-      {
-        label: "Rider Earnings",
-        route: "/(admin)/rider-earnings",
-        icon: "💰",
-      },
+      
       {
         label: "Rider Applications",
         route: "/(admin)/rider-applications",
@@ -119,11 +115,7 @@ const sections: AdminSection[] = [
         route: "/(admin)/rider-withdrawals",
         icon: "🏦",
       },
-      {
-        label: "Request Withdrawals",
-        route: "/(admin)/withdrawals",
-        icon: "💸",
-      },
+      
     ],
   },
   {

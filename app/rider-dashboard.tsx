@@ -196,7 +196,7 @@ const longitude =
       longitude === null ||
       longitude === undefined
     ) {
-      Alert.alert(
+      showMessage(
         "Pickup Location Missing",
         "This delivery does not have GPS coordinates for the pickup point."
       );
@@ -214,7 +214,7 @@ const longitude =
       if (supported) {
         await Linking.openURL(url);
       } else {
-        Alert.alert(
+        showMessage(
           "Map Error",
           "Unable to open the map."
         );
@@ -328,7 +328,7 @@ const longitude =
       if (
         riderData.is_online !== true
       ) {
-        Alert.alert(
+         showMessage(
           "Offline",
           "Go online first"
         );
@@ -374,7 +374,7 @@ const longitude =
         setProcessingId("");
         return;
       }
-      Alert.alert(
+       showMessage(
         "Accepted",
         "Delivery accepted successfully."
       );
@@ -784,7 +784,7 @@ const longitude =
       setIsOnline(
         newStatus
       );
-      Alert.alert(
+       showMessage(
         "Success",
         newStatus
           ? "You are now online"
