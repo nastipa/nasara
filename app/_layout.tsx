@@ -1,4 +1,6 @@
+import { Ionicons } from "@expo/vector-icons";
 import { Session } from "@supabase/supabase-js";
+import { useFonts } from "expo-font";
 import * as Linking from "expo-linking";
 import * as Notifications from "expo-notifications";
 import { Stack, usePathname, useRouter } from "expo-router";
@@ -37,6 +39,19 @@ Notifications.setNotificationHandler({
     }),
 });
 export default function RootLayout() {
+  /* ================= GLOBAL ICON FONT LOADING ================= */
+
+  const [fontsLoaded, fontError] =
+    useFonts(Ionicons.font);
+
+  useEffect(() => {
+    if (fontError) {
+      console.error(
+        "NASARA IONICONS FONT ERROR:",
+        fontError
+      );
+    }
+  }, [fontError]);
   const router = useRouter();
   /* ================= 🌐 WEB NOTIFICATION SOUND ================= */
 
@@ -846,7 +861,10 @@ useEffect(() => {
 
   /* ================= LOADING ================= */
 
- if (!ready && Platform.OS !== "web") {
+if (
+  !fontsLoaded ||
+  (!ready && Platform.OS !== "web")
+) {
     return (
       <View
         style={{
