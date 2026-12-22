@@ -1259,11 +1259,7 @@ longitude,
         <InputLabel title="Product Location" />
 
         <View style={styles.locationInputContainer}>
-          <Ionicons
-            name="location-outline"
-            size={21}
-            color={COLORS.gold}
-          />
+          <Text style={{ fontSize: 23 }}>📍</Text>
 
           <TextInput
             placeholder="Tamale, Accra, Kumasi..."
@@ -1289,11 +1285,7 @@ longitude,
 <InputLabel title="Seller Phone Number (Optional)" />
 
 <View style={styles.locationInputContainer}>
-  <Ionicons
-    name="call-outline"
-    size={21}
-    color={COLORS.gold}
-  />
+  <Text style={{ fontSize: 23, color: COLORS.gold }}>📞</Text>
 
   <TextInput
     placeholder="Enter your contact number"
@@ -1366,11 +1358,7 @@ longitude,
 
         <View style={styles.optionCard}>
           <View style={styles.optionIcon}>
-            <Ionicons
-              name="hand-left-outline"
-              size={22}
-              color={COLORS.gold}
-            />
+            <Text style={{ fontSize: 23 }}>🤝</Text>
           </View>
 
           <View style={styles.optionTextContainer}>
@@ -1401,11 +1389,7 @@ longitude,
         <View style={styles.dealCard}>
           <View style={styles.dealHeader}>
             <View style={styles.dealIcon}>
-              <Ionicons
-                name="flame"
-                size={23}
-                color="#B87916"
-              />
+              <Text style={{ fontSize: 23 }}>🔥</Text>
             </View>
 
             <View style={{ flex: 1 }}>
@@ -1485,11 +1469,7 @@ longitude,
           style={styles.imagePicker}
         >
           <View style={styles.mediaPickerIcon}>
-            <Ionicons
-              name="images-outline"
-              size={30}
-              color={COLORS.navy}
-            />
+           <Text style={{ fontSize: 23 }}>🖼️</Text>
           </View>
 
           <Text style={styles.mediaPickerTitle}>
@@ -1576,11 +1556,7 @@ longitude,
             style={styles.videoPicker}
           >
             <View style={styles.videoIcon}>
-              <Ionicons
-                name="videocam-outline"
-                size={30}
-                color="#B77A20"
-              />
+              <Text style={{ fontSize: 23 }}>🎥</Text>
             </View>
 
             <View style={{ flex: 1 }}>
@@ -1684,15 +1660,9 @@ longitude,
         ]}
       >
         <View style={styles.publishIcon}>
-          <Ionicons
-            name={
-              loading
-                ? "cloud-upload-outline"
-                : "rocket-outline"
-            }
-            size={25}
-            color={COLORS.navy}
-          />
+          <Text style={{ fontSize: 25, color: COLORS.navy }}>
+             🚀
+           </Text>
         </View>
 
         <View style={{ flex: 1 }}>

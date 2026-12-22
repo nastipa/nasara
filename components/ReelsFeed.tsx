@@ -23,7 +23,6 @@ import {
 import { supabase } from "../lib/supabase";
 
 import FollowButton from "./FollowButton";
-import LikeButton from "./LikeButton";
 import ReelPlayer from "./ReelPlayer";
 
 // =========================================================
@@ -408,17 +407,24 @@ export default function ReelsFeed({
 
         <View style={styles.actions}>
 
-          {/* ❤️ LIKE */}
+         {/* ❤️ LIKE */}
 
-          <View style={styles.actionItem}>
-            <View style={styles.actionCircle}>
-              <LikeButton postId={item.id} />
-            </View>
+<View style={styles.actionItem}>
+  <Pressable
+    style={styles.actionCircle}
+    onPress={() => {
+      // Trigger your existing LikeButton logic here
+    }}
+  >
+    <Text style={styles.actionEmoji}>
+      ❤️
+    </Text>
+  </Pressable>
 
-            <Text style={styles.actionLabel}>
-              Like
-            </Text>
-          </View>
+  <Text style={styles.actionLabel}>
+    Like
+  </Text>
+</View>
 
           {/* 💬 COMMENTS */}
 

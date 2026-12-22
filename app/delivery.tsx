@@ -1,6 +1,7 @@
 // 🔵 ==========================================
 // 🔵 NASARA RIDES & DELIVERIES
 // 🔵 PREMIUM NAVY, GOLD & WHITE UI
+// 🔵 CLOUDFLARE-SAFE SYMBOL ICONS
 // 🔵 ==========================================
 
 import { useFocusEffect, useRouter } from "expo-router";
@@ -15,8 +16,6 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-
-import { Ionicons } from "@expo/vector-icons";
 
 import { supabase } from "../lib/supabase";
 
@@ -48,7 +47,7 @@ type DeliveryMenuItem = {
   title: string;
   subtitle: string;
   route: string;
-  icon: keyof typeof Ionicons.glyphMap;
+  icon: string;
   color: string;
   background: string;
 };
@@ -138,7 +137,7 @@ export default function DeliveryTab() {
       title: "Logistics",
       subtitle: "Manage ride and delivery operations",
       route: "/(admin)/logistics",
-      icon: "settings-outline",
+      icon: "⚙️",
       color: COLORS.blue,
       background: "#EAF1FC",
     },
@@ -146,7 +145,7 @@ export default function DeliveryTab() {
       title: "Delivery Payments",
       subtitle: "Monitor delivery payments",
       route: "/(admin)/delivery-payments",
-      icon: "wallet-outline",
+      icon: "👛",
       color: COLORS.green,
       background: "#E8F5EE",
     },
@@ -154,7 +153,7 @@ export default function DeliveryTab() {
       title: "Rider Applications",
       subtitle: "Review driver and rider applications",
       route: "/(admin)/rider-applications",
-      icon: "people-outline",
+      icon: "👥",
       color: COLORS.purple,
       background: "#F1EBFA",
     },
@@ -162,7 +161,7 @@ export default function DeliveryTab() {
       title: "Order a Ride",
       subtitle: "Create a passenger ride or delivery request",
       route: "/request-delivery",
-      icon: "car-outline",
+      icon: "🚗",
       color: COLORS.orange,
       background: "#FBF1E2",
     },
@@ -177,7 +176,7 @@ export default function DeliveryTab() {
       title: "Driver & Rider Dashboard",
       subtitle: "Manage your rides and delivery activities",
       route: "/rider-dashboard",
-      icon: "speedometer-outline",
+      icon: "🏎‍🟀",
       color: COLORS.blue,
       background: "#EAF1FC",
     },
@@ -185,7 +184,7 @@ export default function DeliveryTab() {
       title: "Earnings Wallet",
       subtitle: "View your earnings",
       route: "/rider-wallet",
-      icon: "wallet-outline",
+      icon: "👛",
       color: COLORS.green,
       background: "#E8F5EE",
     },
@@ -193,7 +192,7 @@ export default function DeliveryTab() {
       title: "My Bookings",
       subtitle: "View and manage your assigned requests",
       route: "/my-deliveries",
-      icon: "bicycle-outline",
+      icon: "🚲",
       color: COLORS.purple,
       background: "#F1EBFA",
     },
@@ -201,7 +200,7 @@ export default function DeliveryTab() {
       title: "Booking History",
       subtitle: "Review previous rides and deliveries",
       route: "/delivery-history",
-      icon: "time-outline",
+      icon: "🕒",
       color: COLORS.orange,
       background: "#FBF1E2",
     },
@@ -209,7 +208,7 @@ export default function DeliveryTab() {
       title: "Order a Ride",
       subtitle: "Create a passenger ride or delivery request",
       route: "/request-delivery",
-      icon: "car-outline",
+      icon: "🚗",
       color: COLORS.navy,
       background: "#E9EDF5",
     },
@@ -224,7 +223,7 @@ export default function DeliveryTab() {
       title: "Apply as Rider",
       subtitle: "Join the Nasara transport and delivery network",
       route: "/become-rider",
-      icon: "bicycle-outline",
+      icon: "🚲",
       color: COLORS.green,
       background: "#E8F5EE",
     },
@@ -232,7 +231,7 @@ export default function DeliveryTab() {
       title: "My Bookings",
       subtitle: "Track your rides and deliveries",
       route: "/my-deliveries",
-      icon: "receipt-outline",
+      icon: "🧾",
       color: COLORS.purple,
       background: "#F1EBFA",
     },
@@ -240,7 +239,7 @@ export default function DeliveryTab() {
       title: "Booking History",
       subtitle: "View your previous rides and deliveries",
       route: "/delivery-history",
-      icon: "time-outline",
+      icon: "🕒",
       color: COLORS.orange,
       background: "#FBF1E2",
     },
@@ -248,7 +247,7 @@ export default function DeliveryTab() {
       title: "Order a Ride",
       subtitle: "Request passenger transport or item delivery",
       route: "/request-delivery",
-      icon: "car-outline",
+      icon: "🚗",
       color: COLORS.blue,
       background: "#EAF1FC",
     },
@@ -280,11 +279,7 @@ export default function DeliveryTab() {
     ? "Your workspace for rides, deliveries, earnings and activities."
     : "Book a ride or arrange convenient delivery with Nasara.";
 
-  const screenIcon = isAdmin
-    ? "settings"
-    : isRider
-    ? "car"
-    : "car";
+  const screenIcon = isAdmin ? "⚙️" : "🚗";
 
   // ⏳ ==========================================
   // ⏳ LOADING SCREEN
@@ -299,11 +294,7 @@ export default function DeliveryTab() {
         />
 
         <View style={styles.loadingIcon}>
-          <Ionicons
-            name="car"
-            size={34}
-            color={COLORS.gold}
-          />
+          <Text style={{ fontSize: 34 }}>🚗</Text>
         </View>
 
         <ActivityIndicator
@@ -340,11 +331,7 @@ export default function DeliveryTab() {
           <View style={styles.headerTop}>
             <View style={styles.brandContainer}>
               <View style={styles.brandIcon}>
-                <Ionicons
-                  name="car"
-                  size={19}
-                  color={COLORS.navy}
-                />
+                <Text style={{ fontSize: 19 }}>🚗</Text>
               </View>
 
               <Text style={styles.brandName}>
@@ -377,11 +364,9 @@ export default function DeliveryTab() {
             </View>
 
             <View style={styles.heroIllustration}>
-              <Ionicons
-                name={screenIcon as any}
-                size={55}
-                color={COLORS.gold}
-              />
+              <Text style={{ fontSize: 55 }}>
+                {screenIcon}
+              </Text>
 
               <View style={styles.heroIllustrationDot} />
             </View>
@@ -442,11 +427,9 @@ export default function DeliveryTab() {
                   },
                 ]}
               >
-                <Ionicons
-                  name={item.icon}
-                  size={26}
-                  color={item.color}
-                />
+                <Text style={{ fontSize: 26 }}>
+                  {item.icon}
+                </Text>
               </View>
 
               {/* 🔵 DETAILS */}
@@ -464,11 +447,14 @@ export default function DeliveryTab() {
               {/* 🟡 ARROW */}
 
               <View style={styles.menuArrow}>
-                <Ionicons
-                  name="chevron-forward"
-                  size={19}
-                  color={COLORS.navy}
-                />
+                <Text
+                  style={{
+                    fontSize: 25,
+                    color: COLORS.navy,
+                  }}
+                >
+                  ›
+                </Text>
               </View>
             </TouchableOpacity>
           ))}
@@ -478,11 +464,7 @@ export default function DeliveryTab() {
 
         <View style={styles.infoCard}>
           <View style={styles.infoIcon}>
-            <Ionicons
-              name="shield-checkmark"
-              size={25}
-              color={COLORS.gold}
-            />
+            <Text style={{ fontSize: 25 }}>🛡️</Text>
           </View>
 
           <View style={styles.infoContent}>
