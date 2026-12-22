@@ -43,6 +43,39 @@ const COLORS = {
   red: "#DC4545",
 };
 
+const SELL_ICONS: Record<string, string> = {
+  videocam: "🎬",
+  shield: "🛡️",
+  cash: "💰",
+  images: "🖼️",
+  trophy: "🏆",
+  radio: "🔴",
+  "radio-outline": "📡",
+  school: "🎓",
+  people: "👥",
+  bicycle: "🚲",
+  heart: "❤️",
+  restaurant: "🍽️",
+  storefront: "🏪",
+  sparkles: "✨",
+  grid: "▦",
+  pricetag: "🏷️",
+  checkmark: "✅",
+  location: "📍",
+  call: "📞",
+  hand: "🤝",
+  flame: "🔥",
+  add: "➕",
+  close: "✖️",
+  videocamOutline: "🎥",
+  chevron: "›",
+  trash: "🗑️",
+  cloud: "☁️",
+  rocket: "🚀",
+  arrow: "➡️",
+  shieldCheck: "🔒",
+};
+
 // ============================================================
 // 🟢 PRO UPLOAD FUNCTION
 // ============================================================
@@ -1746,11 +1779,9 @@ const QuickCard = ({
         { backgroundColor: color },
       ]}
     >
-      <Ionicons
-        name={icon}
-        size={23}
-        color={COLORS.white}
-      />
+      <Text style={{ fontSize: 23 }}>
+        {SELL_ICONS[icon] || "⭐"}
+      </Text>
     </View>
 
     <Text
@@ -1768,11 +1799,9 @@ const QuickCard = ({
     </Text>
 
     <View style={styles.quickCardArrow}>
-      <Ionicons
-        name="arrow-forward"
-        size={13}
-        color={COLORS.gold}
-      />
+      <Text style={{ fontSize: 13 }}>
+        ➡️
+      </Text>
     </View>
   </TouchableOpacity>
 );
