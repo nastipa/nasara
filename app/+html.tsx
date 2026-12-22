@@ -10,7 +10,7 @@ export default function Root({ children }: PropsWithChildren) {
       "Nasara Ghana",
       "Nasara Africa",
     ],
-    url: "https://nasaraapp.vercel.app/",
+    url: "https://nasara.pages.dev/",
     description:
       "Africa's Digital Business Ecosystem. Discover products, businesses, farmers, services and opportunities across Ghana.",
     inLanguage: "en",
@@ -50,7 +50,7 @@ export default function Root({ children }: PropsWithChildren) {
         {/* CANONICAL URL */}
         <link
           rel="canonical"
-          href="https://nasaraapp.vercel.app/"
+          href="https://nasara.pages.dev/"
         />
 
         {/* SEARCH ENGINE INDEXING */}
@@ -98,7 +98,7 @@ export default function Root({ children }: PropsWithChildren) {
 
         <meta
           property="og:url"
-          content="https://nasaraapp.vercel.app/"
+          content="https://nasara.pages.dev/"
         />
 
         <meta
