@@ -48,7 +48,7 @@ export default function RiderDashboard() {
     Alert.alert(title, message);
   }
 };
-  /* ================= LOAD ================= */
+ 
   /* ================= LOAD APPROVED DELIVERIES ================= */
 
 async function loadDeliveries() {
@@ -68,9 +68,10 @@ async function loadDeliveries() {
         "in_transit",
         "delivered",
       ])
-      .order("created_at", {
-        ascending: false,
-      });
+     .order("approved_at", {
+  ascending: false,
+  nullsFirst: false,
+});
 
     if (error) {
       console.log(

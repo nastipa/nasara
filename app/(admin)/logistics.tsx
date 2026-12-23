@@ -180,60 +180,138 @@ export default function LogisticsAdmin() {
      The rider dashboard should only display
      deliveries where status = "approved".
   ===================================================== */
-  async function approveForRider(
-    deliveryId: string
-  ) {
-    try {
-      setProcessingId(deliveryId);
-      const {
-        data,
-        error,
-      } = await (supabase as any)
-        .from("deliveries")
-        .update({
-          status: "approved",
-        })
-        .eq("id", deliveryId)
-        .eq(
-          "payment_status",
-          "paid"
-        )
-        .select()
-        .single();
-      if (error) {
-        console.log(
-          "Approval error:",
-          error
-        );
-        showMessage(
-          "Approval Error",
-          error.message
-        );
-        return;
-      }
-      if (!data) {
-        showMessage(
-          "Approval Failed",
-          "The request was not approved. Make sure payment has been verified."
-        );
-        return;
-      }
-      await loadDeliveries();
-      showMessage(
-        "Request Approved",
-        "The request has been approved and is now available to riders."
+ async function approveForRider(
+  deliveryId: string
+) {
+  try {
+    setProcessingId(deliveryId);
+
+    // 1. APPROVE THE PAID DELIVERY
+    const {
+      data,
+      error,
+    } = await (supabase as any)
+      .from("deliveries")
+      .update({
+  status: "approved",
+  approved_at: new Date().toISOString(),
+})
+      .eq("id", deliveryId)
+      .eq("payment_status", "paid")
+      .select()
+      .single();
+
+    if (error) {
+      console.log(
+        "Approval error:",
+        error
       );
-    } catch (error: any) {
-      console.log(error);
+
       showMessage(
-        "Error",
-        error?.message ||
-          "Unable to approve this request."
+        "Approval Error",
+        error.message
       );
-    } finally {
-      setProcessingId("");
+
+      return;
     }
+
+    if (!data) {
+      showMessage(
+        "Approval Failed",
+        "The request was not approved. Make sure payment has been verified."
+      );
+
+      return;
+    }
+
+    // 2. DO NOT BROADCAST RIDER REGISTRATION REQUESTS
+    if (data.request_type !== "rider") {
+      try {
+        // 3. GET ADMIN ACCESS TOKEN
+        const {
+          data: authData,
+        } = await supabase.auth.getSession();
+
+        const accessToken =
+          authData?.session?.access_token;
+
+        if (!accessToken) {
+          throw new Error(
+            "Admin session not found."
+          );
+        }
+
+        // 4. NOTIFY ALL APPROVED RIDERS
+        const response = await fetch(
+          "https://nasara-upload-server.onrender.com/notify-approved-delivery-riders",
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              delivery_id: data.id,
+            }),
+          }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+          console.log(
+            "Rider notification response:",
+            result
+          );
+
+          showMessage(
+            "Approved — Notification Warning",
+            "The delivery was approved, but rider notifications could not be fully processed. The delivery remains approved."
+          );
+        } else {
+          console.log(
+            "Rider notifications processed:",
+            result
+          );
+        }
+
+      } catch (notificationError: any) {
+        // Approval remains successful even if notification fails.
+        console.log(
+          "Rider notification error:",
+          notificationError
+        );
+
+        showMessage(
+          "Approved — Notification Warning",
+          "The delivery was approved successfully, but the notification request failed. You can check the backend logs."
+        );
+      }
+    }
+
+    // 5. REFRESH ADMIN DELIVERY LIST
+    await loadDeliveries();
+
+    showMessage(
+      "Request Approved",
+      data.request_type === "rider"
+        ? "The rider request has been approved."
+        : "The delivery has been approved. Notifications have been processed for approved riders."
+    );
+
+  } catch (error: any) {
+    console.log(error);
+
+    showMessage(
+      "Error",
+      error?.message ||
+        "Unable to approve this request."
+    );
+
+  } finally {
+    setProcessingId("");
   }
+}
   /* =====================================================
      REJECT REQUEST
      

@@ -54,6 +54,25 @@ const COLORS = {
   red: "#DC4545",
 };
 
+// ============================================================
+// 🟢 PROFILE EMOJI ICONS
+// ============================================================
+
+const PROFILE_ICONS: Record<string, string> = {
+  heart: "❤️",
+  wallet: "💰",
+  gift: "🎁",
+  "person-circle": "👤",
+  school: "🎓",
+  people: "👥",
+  videocam: "📹",
+  hammer: "🔨",
+  trophy: "🏆",
+  settings: "⚙️",
+  medkit: "🏥",
+  restaurant: "🍽️",
+};
+
 /* =========================================================
    🟡 PREMIUM PROFILE ACTION TILE
    ========================================================= */
@@ -79,11 +98,9 @@ const ActionTile = ({
     ]}
   >
     <View style={styles.actionIconCircle}>
-      <Ionicons
-        name={icon}
-        size={25}
-        color={disabled ? "#9CA3AF" : COLORS.navy}
-      />
+     <Text style={{ fontSize: 25 }}>
+  {PROFILE_ICONS[icon] || "⭐"}
+</Text>
     </View>
 
     <Text

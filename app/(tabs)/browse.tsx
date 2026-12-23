@@ -1891,7 +1891,7 @@ is_negotiable: Boolean(b.is_negotiable),
             <TouchableOpacity
               onPress={() =>
                 Linking.openURL(
-                  "https://expo.dev/artifacts/eas/vp6CCR7rZ7-QN4UGZFoqxn-nWVI6ja2i3n4-gFe9Asw.apk"
+                  "https://expo.dev/artifacts/eas/tT6MswNXbblUnYBNLViGfErVnflLgpszF0kU_5pIUH8.apk"
                 )
               }
               style={styles.downloadButton}
