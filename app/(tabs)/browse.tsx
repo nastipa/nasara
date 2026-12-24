@@ -898,7 +898,7 @@ const loadLiveStreams = async () => {
   const shareItem = async (item: Item) => {
     try {
       const link =
-       ` https://nasara-six.vercel.app/item/${item.original_id || item.id}`;
+       ` https://nasara.pages.dev/item/${item.original_id || item.id}`;
 
       trackInteraction(item, "share");
       await trackFeedAction(item, "share");

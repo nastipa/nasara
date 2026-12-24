@@ -610,7 +610,7 @@ const toggleFavorite = async () => {
   const shareItem = async () => {
     try {
       const url =
-        `https://nasara-six.vercel.app/item/${item.id}`;
+        `https://nasara.pages.dev/item/${item.id}`;
 
       await Share.share({
         message: `🔥 ${item.title}\n\n${url}`,

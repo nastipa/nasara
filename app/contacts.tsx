@@ -55,7 +55,7 @@ const CONTACT_STORAGE_PREFIX =
   "@nasara_contacts_preferences_";
 
 const NASARA_WEBSITE =
-  "https://nasara-six.vercel.app";
+  "https://nasara.pages.dev.app";
 
 // 🔵 =====================================================
 // 🔵 TYPES

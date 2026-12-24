@@ -53,7 +53,7 @@ export default function BattleScreen() {
     battle: any
   ) => {
     try {
-      const webLink = `https://nasara-six.vercel.app/battle-room?id=${battle.id}`;
+      const webLink = `https://nasara.pages.dev/battle-room?id=${battle.id}`;
 
       const appLink = `nasara://battle-room?id=${battle.id}`;
 
