@@ -98,8 +98,8 @@ export default function TabLayout() {
   /* ===================================================== */
 
   const tabSymbols: Record<string, string> = {
-    browse: "⌂",
-    sell: "＋",
+    browse: "🏠",
+    sell: "➕",
     chat: "💬",
     profile: "⚙️",
     reels: "▶️",
@@ -136,7 +136,7 @@ export default function TabLayout() {
     >
       <Tabs.Screen
         name="browse"
-        options={{ title: "Browse" }}
+        options={{ title: "Home" }}
       />
 
       <Tabs.Screen

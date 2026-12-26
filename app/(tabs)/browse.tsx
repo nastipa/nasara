@@ -1801,8 +1801,8 @@ is_negotiable: Boolean(b.is_negotiable),
                 </View>
 
                 <Text style={styles.headerTagline}>
-                  Discover. Connect. Trade.
-                </Text>
+  Africa's Digital Business Ecosystem
+</Text>
               </View>
 
               {/* 🔵 DISCOVER USERS • CONTACTS • SETTINGS */}
@@ -1863,17 +1863,17 @@ is_negotiable: Boolean(b.is_negotiable),
 
             <View style={styles.headerDivider} />
 
-            <Text style={styles.headerWelcome}>
-              Your marketplace.
-            </Text>
+           <Text style={styles.headerWelcome}>
+  Your Digital Ecosystem.
+</Text>
 
-            <Text style={styles.headerWelcomeGold}>
-              Your opportunities.
-            </Text>
+<Text style={styles.headerWelcomeGold}>
+  Endless Opportunities.
+</Text>
 
-            <Text style={styles.headerDescription}>
-            Discover More, Connect Better, Trade Smarter and Unlock New Opportunities.
-            </Text>
+<Text style={styles.headerDescription}>
+  Discover businesses, explore opportunities, connect with people and grow together.
+</Text>
 
             {!user && (
               <TouchableOpacity
@@ -2006,11 +2006,11 @@ is_negotiable: Boolean(b.is_negotiable),
                   </View>
 
                   <Text style={styles.fridayTitle}>
-                    Friday Market
+                   Nasara Friday Market
                   </Text>
 
                   <Text style={styles.fridayDescription}>
-                    Discover exclusive offers from sellers.
+                    Discover exclusive deals and offers from Businesses across Nasara.
                   </Text>
                 </View>
 
@@ -2111,12 +2111,12 @@ is_negotiable: Boolean(b.is_negotiable),
             <View>
               <Text style={styles.feedTitle}>
                 {selectedCategory === "All"
-                  ? "Discover Products"
+                  ? "Discover Products & Offers"
                   : selectedCategory.replace("🔥 ", "")}
               </Text>
 
               <Text style={styles.feedSubtitle}>
-                Explore products and connect with sellers.
+                Explore products, discover businesses and connect with sellers.
               </Text>
             </View>
 

@@ -971,7 +971,7 @@ longitude,
   const quickActions: QuickCardProps[] = [
     {
       icon: "videocam",
-      title: "Create Reel",
+      title: "Create a Reel",
       subtitle: "Share videos",
       color: "#D94B70",
       onPress: () => router.push("/create-reel"),
@@ -985,49 +985,49 @@ longitude,
     },
     {
       icon: "cash",
-      title: "Create Ad",
+      title: "Advertise Your Business",
       subtitle: "Advertise",
       color: "#159B70",
       onPress: () => router.push("/ads/create"),
     },
     {
       icon: "images",
-      title: "Banner",
+      title: "Promote Your Brand",
       subtitle: "Promote brand",
       color: "#C48C32",
       onPress: () => router.push("/banner/create"),
     },
     {
       icon: "trophy",
-      title: "Auction",
+      title: "Start an Auction",
       subtitle: "Start auction",
       color: "#7952C7",
       onPress: () => router.push("/go-auction"),
     },
     {
       icon: "radio",
-      title: "Go Live",
+      title: "Start Live Video",
       subtitle: "Start streaming",
       color: "#D64B4B",
       onPress: () => router.push("/golive"),
     },
     {
       icon: "radio-outline",
-      title: "Normal Live",
+      title: "Host a Live Session",
       subtitle: "Live session",
       color: "#C75A37",
       onPress: () => router.push("/go-live"),
     },
     {
       icon: "school",
-      title: "Mentor",
+      title: "Become a Mentor",
       subtitle: "Become a mentor",
       color: "#758F30",
       onPress: () => router.push("/mentor/apply"),
     },
     {
       icon: "people",
-      title: "Find Mentor",
+      title: "Find a Mentor",
       subtitle: "Get guidance",
       color: "#3489A9",
       onPress: () => router.push("/mentor/request"),
@@ -1041,14 +1041,14 @@ longitude,
     },
     {
       icon: "heart",
-      title: "Health",
+      title: "Health Services",
       subtitle: "Health services",
       color: "#249B70",
       onPress: () => router.push("/health"),
     },
     {
       icon: "restaurant",
-      title: "Restaurant",
+      title: "Food & Restaurant",
       subtitle: "Explore restaurants",
       color: "#B94C4C",
       onPress: () => router.push("/restaurants"),
@@ -1076,7 +1076,7 @@ longitude,
             <Text style={styles.brand}>NASARA</Text>
 
             <Text style={styles.headerLabel}>
-              SELL & GROW
+              DISCOVER • TRADE • GROW
             </Text>
           </View>
 
@@ -1090,13 +1090,12 @@ longitude,
         </View>
 
         <Text style={styles.headerTitle}>
-          Turn your products{"\n"}
-          into opportunities.
+          Turn your ideas{"\n"}
+          into business opportunities.
         </Text>
 
         <Text style={styles.headerDescription}>
-          Reach more customers, showcase your products
-          and grow your business with Nasara.
+          Connect with customers, promote your business and grow across Africa's Digital Business Ecosystem.
         </Text>
 
         <View style={styles.headerBadge}>
@@ -1107,7 +1106,7 @@ longitude,
           />
 
           <Text style={styles.headerBadgeText}>
-            YOUR MARKETPLACE STARTS HERE
+            YOUR BUSINESS JOURNEY STARTS HERE
           </Text>
         </View>
       </View>
@@ -1120,7 +1119,7 @@ longitude,
         <View style={styles.sectionHeading}>
           <View>
             <Text style={styles.sectionTitle}>
-              Quick Actions
+             Explore Nasara Services
             </Text>
 
             <Text style={styles.sectionSubtitle}>
@@ -1163,11 +1162,11 @@ longitude,
 
           <View style={{ flex: 1 }}>
             <Text style={styles.formTitle}>
-              Sell an Item
+              List a Product
             </Text>
 
             <Text style={styles.formSubtitle}>
-              Create your marketplace listing
+             Make your product visible to customers across Nasara.
             </Text>
           </View>
 
@@ -1175,7 +1174,7 @@ longitude,
             <View style={styles.activeDot} />
 
             <Text style={styles.activeText}>
-              ACTIVE
+             READY TO PUBLISH
             </Text>
           </View>
         </View>
@@ -1187,7 +1186,7 @@ longitude,
         {/* ------------------------------------------------ */}
 
         <InputLabel
-          title="Product Title"
+          title="Product or Item Name"
           required
         />
 
@@ -1313,7 +1312,7 @@ longitude,
         {/* ------------------------------------------------ */}
 
         <InputLabel
-          title="Product Category"
+          title="Choose a Category"
           required
         />
 
@@ -1394,7 +1393,7 @@ longitude,
 
             <View style={{ flex: 1 }}>
               <Text style={styles.dealTitle}>
-                Friday Market Deal
+                Nasara Friday Market Deal
               </Text>
 
               <Text style={styles.dealSubtitle}>
@@ -1473,7 +1472,7 @@ longitude,
           </View>
 
           <Text style={styles.mediaPickerTitle}>
-            Select Product Images
+            Add Product Photos 
           </Text>
 
           <Text style={styles.mediaPickerSubtitle}>

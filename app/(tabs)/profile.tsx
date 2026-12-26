@@ -882,11 +882,11 @@ export default function ProfileScreen() {
           <View style={styles.headerTop}>
             <View>
               <Text style={styles.headerEyebrow}>
-                NASARA ACCOUNT
+                NASARA COMMUNITY
               </Text>
 
               <Text style={styles.headerHeading}>
-                My Profile
+                My Digital Profile
               </Text>
             </View>
 
@@ -1054,7 +1054,7 @@ export default function ProfileScreen() {
             =============================================== */}
 
         <Text style={styles.sectionHeading}>
-          Your Nasara Activity
+          Your Ecosystem Activity
         </Text>
 
         <View style={styles.statsGrid}>
@@ -1087,11 +1087,11 @@ export default function ProfileScreen() {
             <View style={styles.inviteTop}>
               <View>
                 <Text style={styles.inviteEyebrow}>
-                  GROW WITH NASARA
+                  GROW THE NASARA COMMUNITY
                 </Text>
 
                 <Text style={styles.inviteTitle}>
-                  Invite Friends
+                  Invite People to Nasara
                 </Text>
               </View>
 
@@ -1099,8 +1099,7 @@ export default function ProfileScreen() {
             </View>
 
             <Text style={styles.inviteDescription}>
-              Share your invite code with friends and
-              invite them to join Nasara.
+              Invite friends, customers and businesses to discover opportunities and grow with Nasara.
             </Text>
 
             <View style={styles.inviteCodeBox}>
@@ -1122,7 +1121,7 @@ export default function ProfileScreen() {
               style={styles.shareInviteButton}
             >
               <Text style={styles.shareInviteText}>
-                ↗️  Share Invite
+                ↗️ Invite & Share
               </Text>
             </TouchableOpacity>
 
@@ -1138,11 +1137,11 @@ export default function ProfileScreen() {
           <View style={styles.verificationHeader}>
             <View>
               <Text style={styles.sectionHeading}>
-                Account Verification
+               Verified Nasara Account
               </Text>
 
               <Text style={styles.verificationDescription}>
-                Your Nasara verification status
+               Build trust and confidence across the Nasara Ecosystem.
               </Text>
             </View>
 
@@ -1151,7 +1150,7 @@ export default function ProfileScreen() {
 
           <View style={styles.verificationStatusRow}>
             <Text style={styles.verificationStatusLabel}>
-              Current Status
+              Verification Status
             </Text>
 
             <View
@@ -1190,7 +1189,7 @@ export default function ProfileScreen() {
                   onPress={() => router.push("/verify-phone")}
                 >
                   <Text style={styles.verifyPhoneText}>
-                    Verify Phone Number
+                    Verify Your Phone 
                   </Text>
                 </TouchableOpacity>
               )}
@@ -1204,7 +1203,7 @@ export default function ProfileScreen() {
             =============================================== */}
 
         <Text style={styles.sectionHeading}>
-          Personal Information
+          Personal & Contact Information
         </Text>
 
         <View style={styles.infoCard}>
@@ -1258,7 +1257,7 @@ export default function ProfileScreen() {
 
             <View style={styles.mainActionTextContainer}>
               <Text style={styles.mainActionTitle}>
-                Profile Actions
+                My Nasara Services
               </Text>
 
               <Text style={styles.mainActionDescription}>
@@ -1371,7 +1370,7 @@ export default function ProfileScreen() {
 
               <View style={styles.actionGrid}>
   <ActionTile
-    label="Favorites"
+    label="My Favorites"
     icon="heart"
     onPress={() => {
       setShowActionsModal(false);
@@ -1380,7 +1379,7 @@ export default function ProfileScreen() {
   />
 
   <ActionTile
-    label="MoMo Account"
+    label="My MoMo Account"
     icon="wallet"
     onPress={() => {
       setShowActionsModal(false);
@@ -1389,7 +1388,7 @@ export default function ProfileScreen() {
   />
 
   <ActionTile
-    label="Offers"
+    label="My Offers"
     icon="gift"
     onPress={() => {
       setShowActionsModal(false);
@@ -1412,7 +1411,7 @@ export default function ProfileScreen() {
   />
 
   <ActionTile
-    label="My Mentors"
+    label="My Mentorship"
     icon="school"
     onPress={() => {
       setShowActionsModal(false);
@@ -1421,7 +1420,7 @@ export default function ProfileScreen() {
   />
 
   <ActionTile
-    label="My Mentees"
+    label="My Learners"
     icon="people"
     onPress={() => {
       setShowActionsModal(false);
@@ -1440,7 +1439,7 @@ export default function ProfileScreen() {
 
               <View style={styles.actionGrid}>
   <ActionTile
-    label="Watch Live"
+    label="Explore Live"
     icon="videocam"
     onPress={() => {
       setShowActionsModal(false);
@@ -1458,7 +1457,7 @@ export default function ProfileScreen() {
   />
 
   <ActionTile
-    label="Battle"
+    label="My Battle"
     icon="trophy"
     onPress={() => {
       setShowActionsModal(false);
@@ -1499,7 +1498,7 @@ export default function ProfileScreen() {
               {isHospitalAdmin && (
                 <>
                   <Text style={styles.sectionTitle}>
-                    🏥  Hospital
+                    🏥  Hospital Management
                   </Text>
 
                   <View style={styles.actionGrid}>
@@ -1522,7 +1521,7 @@ export default function ProfileScreen() {
               {isRestaurantOwner && (
                 <>
                   <Text style={styles.sectionTitle}>
-                    🍽️  Restaurant
+                    🍽️  Restaurant Management
                   </Text>
 
                   <View style={styles.actionGrid}>
@@ -1623,11 +1622,11 @@ export default function ProfileScreen() {
           <View style={styles.smallModal}>
 
             <Text style={styles.modalTitle}>
-              MoMo Account Details
+              Mobile MoMo Account 
             </Text>
 
             <Text style={styles.modalDescription}>
-              Manage your Mobile Money payment details.
+             Manage the payment details used for your Nasara transactions.
             </Text>
 
             <TextInput
