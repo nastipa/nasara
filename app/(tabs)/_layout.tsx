@@ -101,7 +101,7 @@ export default function TabLayout() {
     browse: "🏠",
     sell: "➕",
     chat: "💬",
-    profile: "⚙️",
+   profile: "👤",
     reels: "▶️",
     farm: "🌿",
   };
@@ -111,8 +111,8 @@ export default function TabLayout() {
       screenOptions={({ route }) => ({
         headerShown: false,
 
-        tabBarActiveTintColor: "#2563eb",
-        tabBarInactiveTintColor: "#18792a",
+       tabBarActiveTintColor: "#2563EB",
+tabBarInactiveTintColor: "#2563EB",
 
         tabBarIcon: ({ color, size, focused }) => (
           <Text
