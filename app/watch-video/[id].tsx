@@ -6,8 +6,10 @@ import * as Linking from "expo-linking";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   ActivityIndicator,
+  Alert,
   Dimensions,
   FlatList,
   Image,
@@ -75,6 +77,20 @@ export default function WatchVideoScreen() {
 
   const screenWidth = Dimensions.get("window").width;
   const [expandedVideo, setExpandedVideo] = useState(false);
+
+  // ==================================================
+// 💬 NASARA MESSAGE HELPER
+// ==================================================
+
+const showMessage = (title: string, message?: string) => {
+  if (Platform.OS === "web") {
+    window.alert(
+      message ? `${title}\n\n${message}` : title
+    );
+  } else {
+    Alert.alert(title, message || "");
+  }
+};
 
   // ==================================================
   // 🟡 LOAD LIVE STREAM
@@ -171,17 +187,28 @@ const loadProduct = async (productId: number | null) => {
   const { data, error } = await (supabase as any)
     .from("items_live")
     .select(`
-      id,
-      title,
-      price,
-      image_url,
-      image_urls,
-      description,
-      stock,
-      category,
-      status,
-      deleted_at
-    `)
+  id,
+  title,
+  price,
+  image_url,
+  image_urls,
+  description,
+  stock,
+  category,
+  status,
+  deleted_at,
+  user_id,
+  seller_phone,
+  phone,
+  location,
+  is_deal,
+  deal_price,
+  deal_start,
+  deal_end,
+  discount_enabled,
+  discount_price,
+  discount_expires_at
+`)
     .eq("id", productId)
     .eq("status", "active")
     .is("deleted_at", null)
@@ -196,6 +223,109 @@ const loadProduct = async (productId: number | null) => {
   setProduct(data ?? null);
 };
 
+// ==================================================
+// 🛒 LIVE SHOPPING — ADD PRODUCT TO NASARA CART
+// ==================================================
+
+const addToCart = async () => {
+  if (!product) {
+    showMessage("Product unavailable", "This product is not available.");
+    return;
+  }
+
+  if (!product.user_id) {
+    showMessage("Unable to add product", "Seller information is missing.");
+    return;
+  }
+
+  try {
+    const now = Date.now();
+
+    let finalPrice = Number(product.price ?? 0);
+
+    // Friday Deal takes priority over seller discounts.
+    const dealStarted =
+      !product.deal_start ||
+      new Date(product.deal_start).getTime() <= now;
+
+    const dealNotExpired =
+      !product.deal_end ||
+      new Date(product.deal_end).getTime() >= now;
+
+    if (
+      product.is_deal === true &&
+      product.deal_price != null &&
+      dealStarted &&
+      dealNotExpired
+    ) {
+      finalPrice = Number(product.deal_price);
+    } else {
+      const discountNotExpired =
+        !product.discount_expires_at ||
+        new Date(product.discount_expires_at).getTime() >= now;
+
+      if (
+        product.discount_enabled === true &&
+        product.discount_price != null &&
+        discountNotExpired
+      ) {
+        finalPrice = Number(product.discount_price);
+      }
+    }
+
+    // Use Nasara's existing marketplace cart storage key.
+    const CART_STORAGE_KEY = "@nasara_shopping_cart";
+
+    const storedCart = await AsyncStorage.getItem(CART_STORAGE_KEY);
+
+    let cart = storedCart ? JSON.parse(storedCart) : [];
+
+    if (!Array.isArray(cart)) {
+      cart = [];
+    }
+
+    const existingIndex = cart.findIndex(
+      (item: any) => String(item.id) === String(product.id)
+    );
+
+    if (existingIndex >= 0) {
+      cart[existingIndex] = {
+        ...cart[existingIndex],
+        quantity: Number(cart[existingIndex].quantity || 1) + 1,
+      };
+    } else {
+      cart.push({
+        id: product.id,
+        title: product.title,
+        price: finalPrice,
+        quantity: 1,
+        image_url: product.image_url || null,
+        seller_id: product.user_id,
+        seller_phone: product.seller_phone || product.phone || null,
+        category: product.category || null,
+        location: product.location || null,
+      });
+    }
+
+    await AsyncStorage.setItem(
+      CART_STORAGE_KEY,
+      JSON.stringify(cart)
+    );
+
+    showMessage(
+      "Added to Cart",
+      `${product.title} has been added to your shopping cart.`
+    );
+
+  } catch (error: any) {
+    console.error("Live Shopping cart error:", error);
+
+    showMessage(
+      "Cart Error",
+      error?.message || "Could not add this product to your cart."
+    );
+  }
+};
   // ==================================================
   // 💬 LOAD LIVE CHAT
   // ==================================================
@@ -832,26 +962,27 @@ useEffect(() => {
           </View>
         )}
 
-        {/* 🛍️ BUY NOW */}
-
+       {/* 🛍️ BUY NOW */}
         {product && (
           <TouchableOpacity
-            onPress={() =>
-              router.push(`/product/${product.id}`)
-            }
+            onPress={addToCart}
+            activeOpacity={0.8}
             style={{
               position: "absolute",
               bottom: 10,
               right: 10,
               backgroundColor: "#16a34a",
-              padding: 10,
+              paddingHorizontal: 16,
+              paddingVertical: 10,
               borderRadius: 20,
+              zIndex: 10,
             }}
           >
             <Text
               style={{
-                color: "white",
+                color: "#FFFFFF",
                 fontWeight: "bold",
+                fontSize: 14,
               }}
             >
               BUY NOW
@@ -859,7 +990,6 @@ useEffect(() => {
           </TouchableOpacity>
         )}
       </View>
-
       {/* ==================================================
           🎤 REQUEST TO SPEAK
       ================================================== */}
@@ -1205,8 +1335,8 @@ useEffect(() => {
 
             <TouchableOpacity
               onPress={() =>
-                router.push(`/product/${product.id}`)
-              }
+  router.push(`/itemdetail/${product.id}` as any)
+}
               style={{
                 marginTop: 6,
                 backgroundColor: "#2563eb",
