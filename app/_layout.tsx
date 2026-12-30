@@ -1,4 +1,6 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { Session } from "@supabase/supabase-js";
+import { useFonts } from "expo-font";
 import * as Linking from "expo-linking";
 import * as Notifications from "expo-notifications";
 import { Stack, usePathname, useRouter } from "expo-router";
@@ -9,7 +11,6 @@ import {
   Platform,
   View,
 } from "react-native";
-
 import { AuthProvider } from "../lib/AuthContext";
 import { supabase } from "../lib/supabase";
 
@@ -38,6 +39,23 @@ Notifications.setNotificationHandler({
 });
 export default function RootLayout() {
   const router = useRouter();
+
+  // ==================================================
+// 🎨 NASARA ICON FONT LOADING
+// ==================================================
+
+const [iconsLoaded, iconFontError] = useFonts(
+  Ionicons.font
+);
+
+useEffect(() => {
+  if (iconFontError) {
+    console.error(
+      "NASARA IONICONS FONT ERROR:",
+      iconFontError
+    );
+  }
+}, [iconFontError]);
   /* ================= 🌐 WEB NOTIFICATION SOUND ================= */
 
   const playWebNotificationSound = () => {
@@ -844,31 +862,45 @@ useEffect(() => {
     mounted,
   ]);
 
-  /* ================= LOADING ================= */
+ /* ================= LOADING ================= */
 
- if (!ready && Platform.OS !== "web") {
-    return (
-      <View
-        style={{
-          flex: 1,
+// Wait for Ionicons font before rendering the app.
+if (!iconsLoaded && !iconFontError) {
+  return (
+    <View
+      style={{
+        flex: 1,
+        justifyContent: "center",
+        alignItems: "center",
+        backgroundColor: "#020617",
+      }}
+    >
+      <ActivityIndicator
+        size="large"
+        color="#E8B84A"
+      />
+    </View>
+  );
+}
 
-          justifyContent:
-            "center",
-
-          alignItems:
-            "center",
-
-          backgroundColor:
-            "#020617",
-        }}
-      >
-        <ActivityIndicator
-          size="large"
-          color="#22c55e"
-        />
-      </View>
-    );
-  }
+// Existing authentication loading.
+if (!ready && Platform.OS !== "web") {
+  return (
+    <View
+      style={{
+        flex: 1,
+        justifyContent: "center",
+        alignItems: "center",
+        backgroundColor: "#020617",
+      }}
+    >
+      <ActivityIndicator
+        size="large"
+        color="#22c55e"
+      />
+    </View>
+  );
+}
 
   /* ================= NAV ================= */
 
