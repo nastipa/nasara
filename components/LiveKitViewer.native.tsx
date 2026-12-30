@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import {
   AudioSession,
@@ -6,6 +6,7 @@ import {
   LiveKitRoom,
   registerGlobals,
   useLocalParticipant,
+  useRoomContext,
   useTracks,
   VideoTrack,
 } from "@livekit/react-native";
@@ -17,13 +18,9 @@ import {
   View,
 } from "react-native";
 
-import { Track } from "livekit-client";
+import { RoomEvent, Track } from "livekit-client";
 
 registerGlobals();
-
-// ==================================================
-// 📦 PROPS
-// ==================================================
 
 interface LiveKitViewerProps {
   serverUrl: string;
@@ -31,6 +28,56 @@ interface LiveKitViewerProps {
   canPublish?: boolean;
   cameraEnabled?: boolean;
   hostMuted?: boolean;
+  onParticipantCountChange?: (count: number) => void;
+}
+
+// ==================================================
+// 👥 REAL-TIME PARTICIPANT COUNT
+// ==================================================
+
+function ParticipantCount({
+  onChange,
+}: {
+  onChange?: (count: number) => void;
+}) {
+  const room = useRoomContext();
+  const [count, setCount] = useState(1);
+
+  useEffect(() => {
+    const updateCount = () => {
+      const connected =
+        room.state === "connected";
+
+      const nextCount = connected
+        ? room.remoteParticipants.size + 1
+        : 0;
+
+      setCount(nextCount);
+      onChange?.(nextCount);
+    };
+
+    updateCount();
+
+    room.on(RoomEvent.ParticipantConnected, updateCount);
+    room.on(RoomEvent.ParticipantDisconnected, updateCount);
+    room.on(RoomEvent.Connected, updateCount);
+    room.on(RoomEvent.Disconnected, updateCount);
+
+    return () => {
+      room.off(RoomEvent.ParticipantConnected, updateCount);
+      room.off(RoomEvent.ParticipantDisconnected, updateCount);
+      room.off(RoomEvent.Connected, updateCount);
+      room.off(RoomEvent.Disconnected, updateCount);
+    };
+  }, [room, onChange]);
+
+  return (
+    <View style={styles.viewerBadge}>
+      <Text style={styles.viewerBadgeText}>
+        👁️ {count} {count === 1 ? "viewer" : "viewers"}
+      </Text>
+    </View>
+  );
 }
 
 // ==================================================
@@ -53,27 +100,21 @@ function MicrophoneController({
       try {
         if (!localParticipant) return;
 
-        const shouldEnable =
-          canPublish && !hostMuted;
+        const shouldEnable = canPublish && !hostMuted;
 
         await localParticipant.setMicrophoneEnabled(
           shouldEnable
         );
 
-        if (cancelled) return;
-
-        console.log(
-          "NASARA MICROPHONE STATE:",
-          shouldEnable ? "ENABLED" : "DISABLED",
-          "Host muted:",
-          hostMuted
-        );
+        if (!cancelled) {
+          console.log(
+            "NASARA MICROPHONE:",
+            shouldEnable ? "ENABLED" : "DISABLED"
+          );
+        }
       } catch (error) {
         if (!cancelled) {
-          console.error(
-            "NASARA MICROPHONE CONTROL ERROR:",
-            error
-          );
+          console.error("NASARA MICROPHONE ERROR:", error);
         }
       }
     };
@@ -114,7 +155,7 @@ function CameraController({
 
         if (!cancelled) {
           console.log(
-            "NASARA CAMERA STATE:",
+            "NASARA CAMERA:",
             canPublish && cameraEnabled
               ? "ENABLED"
               : "DISABLED"
@@ -122,10 +163,7 @@ function CameraController({
         }
       } catch (error) {
         if (!cancelled) {
-          console.error(
-            "NASARA CAMERA CONTROL ERROR:",
-            error
-          );
+          console.error("NASARA CAMERA ERROR:", error);
         }
       }
     };
@@ -173,9 +211,7 @@ function ParticipantGrid() {
       });
     }
 
-    const entry = participants.get(
-      participant.identity
-    );
+    const entry = participants.get(participant.identity);
 
     if (!entry) return;
 
@@ -228,7 +264,7 @@ function ParticipantGrid() {
 }
 
 // ==================================================
-// 🎥 LIVEKIT NATIVE VIEWER
+// 🎥 NATIVE LIVEKIT VIEWER
 // ==================================================
 
 export default function LiveKitViewer({
@@ -237,7 +273,10 @@ export default function LiveKitViewer({
   canPublish = false,
   cameraEnabled = false,
   hostMuted = false,
+  onParticipantCountChange,
 }: LiveKitViewerProps) {
+  const [audioReady, setAudioReady] = useState(false);
+
   useEffect(() => {
     let mounted = true;
 
@@ -246,15 +285,11 @@ export default function LiveKitViewer({
         await AudioSession.startAudioSession();
 
         if (mounted) {
-          console.log(
-            "NASARA LIVEKIT AUDIO SESSION STARTED"
-          );
+          setAudioReady(true);
+          console.log("NASARA AUDIO SESSION STARTED");
         }
       } catch (error) {
-        console.error(
-          "NASARA AUDIO SESSION ERROR:",
-          error
-        );
+        console.error("NASARA AUDIO SESSION ERROR:", error);
       }
     };
 
@@ -262,7 +297,6 @@ export default function LiveKitViewer({
 
     return () => {
       mounted = false;
-
       void AudioSession.stopAudioSession();
     };
   }, []);
@@ -270,8 +304,7 @@ export default function LiveKitViewer({
   if (!serverUrl || !token) {
     return (
       <View style={styles.loading}>
-        <ActivityIndicator color="#D4AF37" />
-
+        <ActivityIndicator color="#E8B84A" />
         <Text style={styles.loadingText}>
           Connecting to live broadcast...
         </Text>
@@ -291,17 +324,23 @@ export default function LiveKitViewer({
         dynacast: true,
       }}
     >
-      <MicrophoneController
-        canPublish={canPublish}
-        hostMuted={hostMuted}
-      />
+      <View style={styles.container}>
+        <ParticipantCount
+          onChange={onParticipantCountChange}
+        />
 
-      <CameraController
-        canPublish={canPublish}
-        cameraEnabled={cameraEnabled}
-      />
+        <MicrophoneController
+          canPublish={canPublish}
+          hostMuted={hostMuted}
+        />
 
-      <ParticipantGrid />
+        <CameraController
+          canPublish={canPublish}
+          cameraEnabled={cameraEnabled}
+        />
+
+        <ParticipantGrid />
+      </View>
     </LiveKitRoom>
   );
 }
@@ -311,12 +350,19 @@ export default function LiveKitViewer({
 // ==================================================
 
 const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    width: "100%",
+    backgroundColor: "#07111F",
+  },
+
   grid: {
     width: "100%",
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "center",
     gap: 8,
+    padding: 5,
   },
 
   participant: {
@@ -347,9 +393,24 @@ const styles = StyleSheet.create({
   },
 
   audioLabel: {
-    color: "#D4AF37",
+    color: "#E8B84A",
     fontSize: 12,
     marginTop: 6,
+  },
+
+  viewerBadge: {
+    alignSelf: "flex-end",
+    margin: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 18,
+    backgroundColor: "rgba(220,38,38,0.95)",
+  },
+
+  viewerBadgeText: {
+    color: "#FFFFFF",
+    fontWeight: "900",
+    fontSize: 12,
   },
 
   loading: {

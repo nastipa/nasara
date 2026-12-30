@@ -1789,77 +1789,63 @@ is_negotiable: Boolean(b.is_negotiable),
             style={styles.header}
           >
             <View style={styles.headerTop}>
-              <View>
-                <View style={styles.brandRow}>
-                  <View style={styles.brandIcon}>
-                    <Text style={styles.brandIconText}>N</Text>
-                  </View>
-
-                  <Text style={styles.brandName}>
-                    NASARA
-                  </Text>
-                </View>
-
-                <Text style={styles.headerTagline}>
-  Africa's Digital Business Ecosystem
-</Text>
-              </View>
-
-              {/* 🔵 DISCOVER USERS • CONTACTS • SETTINGS */}
-
-<View style={styles.headerActions}>
-
-  {/* 👥 DISCOVER USERS — EXISTING FEATURE */}
-
-  <TouchableOpacity
-    onPress={() => router.push("/discover")}
-    style={styles.headerIconButton}
-    activeOpacity={0.8}
-  >
-    <Text style={styles.headerIcon}>👥</Text>
-  </TouchableOpacity>
-
-  {/* 📇 CONTACTS — NEW FEATURE */}
-
-  <TouchableOpacity
-    onPress={() => router.push("/contacts")}
-    style={styles.headerIconButton}
-    activeOpacity={0.8}
-  >
-    <Text style={styles.headerIcon}>📇</Text>
-  </TouchableOpacity>
-
-  {/* ⚙️ SETTINGS — EXISTING FEATURE */}
-
-  <TouchableOpacity
-    onPress={() => router.push("/settings")}
-    style={styles.headerIconButton}
-    activeOpacity={0.8}
-  >
-    <Text style={styles.headerIcon}>⚙️</Text>
-  </TouchableOpacity>
-
-  {/* 🛒 SHOPPING CART */}
-
-<TouchableOpacity
-  onPress={() => router.push("/cart")}
-  style={styles.headerIconButton}
-  activeOpacity={0.8}
->
-  <View>
-    <Text style={styles.headerIcon}>🛒</Text>
-
-    {cartCount > 0 && (
-      <View style={styles.cartBadge}>
-        <Text style={styles.cartBadgeText}>
-          {cartCount > 99 ? "99+" : cartCount}
-        </Text>
+  <View style={styles.brandSection}>
+    <View style={styles.brandRow}>
+      <View style={styles.brandIcon}>
+        <Text style={styles.brandIconText}>N</Text>
       </View>
-    )}
+
+      <Text style={styles.brandName}>NASARA</Text>
+    </View>
+
+    <Text style={styles.headerTagline}>
+      Africa's Digital Business Ecosystem
+    </Text>
   </View>
-</TouchableOpacity>
+
+  <View style={styles.headerActions}>
+    {/* Discover */}
+    <TouchableOpacity
+      onPress={() => router.push("/discover")}
+      style={styles.headerIconButton}
+    >
+      <Text style={styles.headerIcon}>👥</Text>
+    </TouchableOpacity>
+
+    {/* Contacts */}
+    <TouchableOpacity
+      onPress={() => router.push("/contacts")}
+      style={styles.headerIconButton}
+    >
+      <Text style={styles.headerIcon}>📇</Text>
+    </TouchableOpacity>
+
+    {/* Settings */}
+    <TouchableOpacity
+      onPress={() => router.push("/settings")}
+      style={styles.headerIconButton}
+    >
+      <Text style={styles.headerIcon}>⚙️</Text>
+    </TouchableOpacity>
+
+    {/* Shopping Cart */}
+    <TouchableOpacity
+      onPress={() => router.push("/cart")}
+      style={styles.cartHeaderButton}
+      activeOpacity={0.8}
+    >
+      <Text style={styles.headerIcon}>🛒</Text>
+
+      {cartCount > 0 && (
+        <View style={styles.cartBadge}>
+          <Text style={styles.cartBadgeText}>
+            {cartCount > 99 ? "99+" : cartCount}
+          </Text>
+        </View>
+      )}
+    </TouchableOpacity>
+  </View>
 </View>
-            </View>
 
             <View style={styles.headerDivider} />
 
@@ -2622,11 +2608,15 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
 
-  headerTop: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
+ headerTop: {
+  width: "100%",
+  flexDirection: "column",
+  alignItems: "stretch",
+  gap: 14,
+},
+brandSection: {
+  width: "100%",
+},
 
   brandRow: {
     flexDirection: "row",
@@ -2668,19 +2658,28 @@ const styles = StyleSheet.create({
     gap: 9,
   },
 
-  headerIconButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    backgroundColor: "rgba(255,255,255,0.12)",
-    justifyContent: "center",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.12)",
-  },
+ headerIconButton: {
+  flex: 1,
+  height: 44,
+  borderRadius: 12,
+  backgroundColor: "rgba(255,255,255,0.12)",
+  justifyContent: "center",
+  alignItems: "center",
+  borderWidth: 1,
+  borderColor: "rgba(255,255,255,0.12)",
+},
+cartHeaderButton: {
+  flex: 1,
+  height: 44,
+  borderRadius: 12,
+  backgroundColor: GOLD,
+  alignItems: "center",
+  justifyContent: "center",
+  position: "relative",
+},
 
   headerIcon: {
-    fontSize: 18,
+    fontSize: 21,
   },
 
   headerDivider: {
@@ -3491,10 +3490,10 @@ fridayDealLabel: {
     fontSize: 10,
     fontWeight: "900",
   },
-  cartBadge: {
+ cartBadge: {
   position: "absolute",
-  top: -10,
-  right: -12,
+  top: -5,
+  right: 5,
   minWidth: 19,
   height: 19,
   borderRadius: 10,
@@ -3505,10 +3504,9 @@ fridayDealLabel: {
   borderWidth: 1,
   borderColor: WHITE,
 },
-
 cartBadgeText: {
   color: WHITE,
-  fontSize: 9,
+  fontSize: 10,
   fontWeight: "900",
 },
 

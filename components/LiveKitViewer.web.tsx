@@ -4,6 +4,7 @@ import {
   LiveKitRoom,
   RoomAudioRenderer,
   useLocalParticipant,
+  useParticipants,
   useTracks,
   VideoTrack,
 } from "@livekit/components-react";
@@ -20,6 +21,31 @@ interface LiveKitViewerProps {
   canPublish?: boolean;
   cameraEnabled?: boolean;
   hostMuted?: boolean;
+  onParticipantCountChange?: (count: number) => void;
+}
+
+// ==================================================
+// 👁️ REAL-TIME VIEWER COUNT
+// ==================================================
+
+function ParticipantCount({
+  onChange,
+}: {
+  onChange?: (count: number) => void;
+}) {
+  const participants = useParticipants();
+
+  const count = participants.length;
+
+  useEffect(() => {
+    onChange?.(count);
+  }, [count, onChange]);
+
+  return (
+    <div style={styles.viewerBadge}>
+      👁️ {count} {count === 1 ? "viewer" : "viewers"}
+    </div>
+  );
 }
 
 // ==================================================
@@ -42,8 +68,7 @@ function MicrophoneController({
       try {
         if (!localParticipant) return;
 
-        const shouldEnable =
-          canPublish && !hostMuted;
+        const shouldEnable = canPublish && !hostMuted;
 
         await localParticipant.setMicrophoneEnabled(
           shouldEnable
@@ -52,9 +77,7 @@ function MicrophoneController({
         if (!cancelled) {
           console.log(
             "NASARA WEB MICROPHONE:",
-            shouldEnable ? "ENABLED" : "DISABLED",
-            "Host muted:",
-            hostMuted
+            shouldEnable ? "ENABLED" : "DISABLED"
           );
         }
       } catch (error) {
@@ -134,15 +157,10 @@ function CameraController({
 // ==================================================
 
 function ParticipantGrid() {
-  const tracks = useTracks(
-    [
-      Track.Source.Camera,
-      Track.Source.Microphone,
-    ],
-    {
-      onlySubscribed: true,
-    }
-  );
+  const tracks = useTracks([
+    Track.Source.Camera,
+    Track.Source.Microphone,
+  ]);
 
   const participants = new Map<
     string,
@@ -162,9 +180,7 @@ function ParticipantGrid() {
       });
     }
 
-    const entry = participants.get(
-      participant.identity
-    );
+    const entry = participants.get(participant.identity);
 
     if (!entry) return;
 
@@ -177,41 +193,39 @@ function ParticipantGrid() {
     }
   });
 
-  const participantList = Array.from(
-    participants.values()
-  );
-
   return (
     <div style={styles.grid}>
-      {participantList.map((participant) => (
-        <div
-          key={participant.identity}
-          style={styles.participant}
-        >
-          {participant.video ? (
-            <VideoTrack
-              trackRef={participant.video}
-              style={styles.video as CSSProperties}
-            />
-          ) : (
-            <div style={styles.audioOnly}>
-              <div style={styles.participantName}>
-                {participant.identity}
-              </div>
+      {Array.from(participants.values()).map(
+        (participant) => (
+          <div
+            key={participant.identity}
+            style={styles.participant}
+          >
+            {participant.video ? (
+              <VideoTrack
+                trackRef={participant.video}
+                style={styles.video}
+              />
+            ) : (
+              <div style={styles.audioOnly}>
+                <div style={styles.participantName}>
+                  {participant.identity}
+                </div>
 
-              <div style={styles.audioLabel}>
-                Audio participant
+                <div style={styles.audioLabel}>
+                  Audio participant
+                </div>
               </div>
-            </div>
-          )}
-        </div>
-      ))}
+            )}
+          </div>
+        )
+      )}
     </div>
   );
 }
 
 // ==================================================
-// 🎥 LIVEKIT WEB VIEWER
+// 🎥 WEB LIVEKIT VIEWER
 // ==================================================
 
 export default function LiveKitViewer({
@@ -220,6 +234,7 @@ export default function LiveKitViewer({
   canPublish = false,
   cameraEnabled = false,
   hostMuted = false,
+  onParticipantCountChange,
 }: LiveKitViewerProps) {
   if (!serverUrl || !token) {
     return (
@@ -241,19 +256,25 @@ export default function LiveKitViewer({
         dynacast: true,
       }}
     >
-      <MicrophoneController
-        canPublish={canPublish}
-        hostMuted={hostMuted}
-      />
+      <div style={styles.container}>
+        <ParticipantCount
+          onChange={onParticipantCountChange}
+        />
 
-      <CameraController
-        canPublish={canPublish}
-        cameraEnabled={cameraEnabled}
-      />
+        <MicrophoneController
+          canPublish={canPublish}
+          hostMuted={hostMuted}
+        />
 
-      <ParticipantGrid />
+        <CameraController
+          canPublish={canPublish}
+          cameraEnabled={cameraEnabled}
+        />
 
-      <RoomAudioRenderer />
+        <ParticipantGrid />
+
+        <RoomAudioRenderer />
+      </div>
     </LiveKitRoom>
   );
 }
@@ -263,12 +284,21 @@ export default function LiveKitViewer({
 // ==================================================
 
 const styles: Record<string, CSSProperties> = {
+  container: {
+    width: "100%",
+    height: "100%",
+    overflowY: "auto",
+    backgroundColor: "#07111F",
+  },
+
   grid: {
     width: "100%",
     display: "flex",
     flexWrap: "wrap",
     justifyContent: "center",
     gap: 8,
+    padding: 5,
+    boxSizing: "border-box",
   },
 
   participant: {
@@ -294,6 +324,7 @@ const styles: Record<string, CSSProperties> = {
     alignItems: "center",
     justifyContent: "center",
     padding: 10,
+    boxSizing: "border-box",
   },
 
   participantName: {
@@ -303,9 +334,21 @@ const styles: Record<string, CSSProperties> = {
   },
 
   audioLabel: {
-    color: "#D4AF37",
+    color: "#E8B84A",
     fontSize: 12,
     marginTop: 6,
+  },
+
+  viewerBadge: {
+    display: "inline-flex",
+    alignSelf: "flex-end",
+    margin: 8,
+    padding: "6px 11px",
+    borderRadius: 18,
+    backgroundColor: "rgba(220,38,38,0.95)",
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: 900,
   },
 
   loading: {

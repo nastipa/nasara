@@ -1376,15 +1376,19 @@ if (stream.live_type === "shopping" && savedProductIds.length > 0) {
                       },
                     ]}
                   >
-                    {sending ? (
-                      <ActivityIndicator color="#07111F" />
-                    ) : (
-                      <Ionicons
-                        name="send"
-                        size={19}
-                        color="#07111F"
-                      />
-                    )}
+                   {sending ? (
+  <ActivityIndicator color="#07111F" />
+) : (
+  <Text
+    style={{
+      color: "#07111F",
+      fontWeight: "900",
+      fontSize: 13,
+    }}
+  >
+    Send
+  </Text>
+)}
                   </TouchableOpacity>
                 </View>
               </View>
@@ -1821,17 +1825,19 @@ if (stream.live_type === "shopping" && savedProductIds.length > 0) {
                     },
                   ]}
                 >
-                  {sending ? (
-                    <ActivityIndicator
-                      color={COLORS.background}
-                    />
-                  ) : (
-                    <Ionicons
-                      name="send"
-                      size={18}
-                      color={COLORS.background}
-                    />
-                  )}
+                 {sending ? (
+  <ActivityIndicator color={COLORS.background} />
+) : (
+  <Text
+    style={{
+      color: COLORS.background,
+      fontWeight: "900",
+      fontSize: 13,
+    }}
+  >
+    Send
+  </Text>
+)}
                 </TouchableOpacity>
               </View>
             </View>
@@ -2586,14 +2592,15 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
 
-  sendButton: {
-    width: 43,
-    height: 43,
-    borderRadius: 12,
-    backgroundColor: COLORS.gold,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+ sendButton: {
+  minWidth: 65,
+  height: 43,
+  paddingHorizontal: 12,
+  borderRadius: 12,
+  backgroundColor: COLORS.gold,
+  alignItems: "center",
+  justifyContent: "center",
+},
 
   endButton: {
     minHeight: 53,

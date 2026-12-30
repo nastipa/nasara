@@ -42,11 +42,14 @@ export default function WatchVideoScreen() {
   const router = useRouter();
 
   const [live, setLive] = useState<any>(null);
-  const [product, setProduct] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-
+const [product, setProduct] = useState<any>(null);
+const [liveProducts, setLiveProducts] = useState<any[]>([]);
+const [pinnedProductId, setPinnedProductId] = useState<string | null>(null);
+const [loading, setLoading] = useState(true);
   const [viewer, setViewer] = useState<any>(null);
   const [viewerError, setViewerError] = useState("");
+  const [viewerCount, setViewerCount] = useState(0);
+const [cartCount, setCartCount] = useState(0);
 
   // ==================================================
   // 🎤 GUEST SPEAKER STATES
@@ -77,6 +80,36 @@ export default function WatchVideoScreen() {
 
   const screenWidth = Dimensions.get("window").width;
   const [expandedVideo, setExpandedVideo] = useState(false);
+
+  // ==================================================
+// 🛒 LOAD NASARA CART COUNT
+// ==================================================
+
+const loadCartCount = async () => {
+  try {
+    const stored = await AsyncStorage.getItem(
+      "NASARA_MARKETPLACE_CART"
+    );
+
+    const cart = stored ? JSON.parse(stored) : [];
+
+    const quantity = Array.isArray(cart)
+      ? cart.reduce(
+          (total: number, item: any) =>
+            total + Number(item.quantity || 1),
+          0
+        )
+      : 0;
+
+    setCartCount(quantity);
+  } catch (error) {
+    console.log("Cart count error:", error);
+  }
+};
+
+useEffect(() => {
+  void loadCartCount();
+}, []);
 
   // ==================================================
 // 💬 NASARA MESSAGE HELPER
@@ -116,13 +149,16 @@ const showMessage = (title: string, message?: string) => {
         return;
       }
 
-      setLive(data);
+    setLive(data);
 
-     // 🛍️ Load the currently pinned product.
-// Fall back to the original product for older streams.
+const savedProductIds = Array.isArray(data.product_ids)
+  ? data.product_ids
+  : [];
 
-await loadProduct(
-  data.pinned_product_id ?? data.product_id ?? null
+await loadProducts(
+  savedProductIds,
+  data.pinned_product_id ?? null,
+  data.product_id ?? null
 );
 
       // ==================================================
@@ -174,55 +210,162 @@ await loadProduct(
     }
   };
 
-  // ==================================================
-// 🛍️ LOAD NASARA MARKETPLACE PRODUCT
+ // ==================================================
+// 🛍️ LOAD ALL LIVE SHOPPING PRODUCTS
 // ==================================================
 
-const loadProduct = async (productId: number | null) => {
-  if (!productId) {
+const loadProducts = async (
+  productIds: (string | number)[],
+  activePinnedId?: string | number | null,
+  fallbackProductId?: string | number | null
+) => {
+  const ids = Array.from(
+    new Set(
+      (productIds || [])
+        .filter((value) => value !== null && value !== undefined)
+        .map((value) => String(value))
+    )
+  );
+
+  // Support older streams that only have product_id.
+  if (ids.length === 0 && fallbackProductId != null) {
+    ids.push(String(fallbackProductId));
+  }
+
+  if (ids.length === 0) {
+    setLiveProducts([]);
     setProduct(null);
+    setPinnedProductId(null);
     return;
   }
 
   const { data, error } = await (supabase as any)
     .from("items_live")
     .select(`
-  id,
-  title,
-  price,
-  image_url,
-  image_urls,
-  description,
-  stock,
-  category,
-  status,
-  deleted_at,
-  user_id,
-  seller_phone,
-  phone,
-  location,
-  is_deal,
-  deal_price,
-  deal_start,
-  deal_end,
-  discount_enabled,
-  discount_price,
-  discount_expires_at
-`)
-    .eq("id", productId)
+      id,
+      title,
+      price,
+      image_url,
+      image_urls,
+      description,
+      stock,
+      category,
+      status,
+      deleted_at,
+      user_id,
+      seller_phone,
+      phone,
+      location,
+      is_deal,
+      deal_price,
+      deal_start,
+      deal_end,
+      discount_enabled,
+      discount_price,
+      discount_expires_at
+    `)
+    .in("id", ids)
     .eq("status", "active")
-    .is("deleted_at", null)
-    .maybeSingle();
+    .is("deleted_at", null);
 
   if (error) {
-    console.log("Product load error:", error.message);
-    setProduct(null);
+    console.log("Live products load error:", error.message);
     return;
   }
 
-  setProduct(data ?? null);
+  const loadedProducts = data ?? [];
+
+  // Preserve the order in which the host selected the products.
+  const orderedProducts = ids
+    .map((id) =>
+      loadedProducts.find(
+        (item: any) => String(item.id) === id
+      )
+    )
+    .filter(Boolean);
+
+  setLiveProducts(orderedProducts);
+
+  const requestedPinnedId =
+    activePinnedId != null
+      ? String(activePinnedId)
+      : ids[0];
+
+  const activeProduct =
+    orderedProducts.find(
+      (item: any) =>
+        String(item.id) === requestedPinnedId
+    ) || orderedProducts[0] || null;
+
+  setPinnedProductId(
+    activeProduct ? String(activeProduct.id) : null
+  );
+
+  setProduct(activeProduct);
 };
 
+// ==================================================
+// 🛍️ SELECT THE PRODUCT PINNED BY THE HOST
+// ==================================================
+
+const updatePinnedProduct = (
+  nextPinnedId: string | number | null,
+  products: any[] = liveProducts
+) => {
+  if (nextPinnedId == null) return;
+
+  const nextProduct = products.find(
+    (item: any) =>
+      String(item.id) === String(nextPinnedId)
+  );
+
+  if (!nextProduct) return;
+
+  setPinnedProductId(String(nextProduct.id));
+  setProduct(nextProduct);
+};
+
+// ==================================================
+// 💰 EFFECTIVE LIVE SHOPPING PRICE
+// Friday Deal > Seller Discount > Regular Price
+// ==================================================
+
+const getEffectivePrice = (item: any) => {
+  const now = Date.now();
+
+  const regularPrice = Number(item?.price ?? 0);
+
+  const dealStarted =
+    !item?.deal_start ||
+    new Date(item.deal_start).getTime() <= now;
+
+  const dealNotExpired =
+    !item?.deal_end ||
+    new Date(item.deal_end).getTime() >= now;
+
+  if (
+    item?.is_deal === true &&
+    item?.deal_price != null &&
+    dealStarted &&
+    dealNotExpired
+  ) {
+    return Number(item.deal_price);
+  }
+
+  const discountNotExpired =
+    !item?.discount_expires_at ||
+    new Date(item.discount_expires_at).getTime() >= now;
+
+  if (
+    item?.discount_enabled === true &&
+    item?.discount_price != null &&
+    discountNotExpired
+  ) {
+    return Number(item.discount_price);
+  }
+
+  return regularPrice;
+};
 // ==================================================
 // 🛒 LIVE SHOPPING — ADD PRODUCT TO NASARA CART
 // ==================================================
@@ -239,79 +382,72 @@ const addToCart = async () => {
   }
 
   try {
-    const now = Date.now();
+    const finalPrice = getEffectivePrice(product);
 
-    let finalPrice = Number(product.price ?? 0);
+   // Must match the Browse and Cart screens.
+const CART_STORAGE_KEY = "NASARA_MARKETPLACE_CART";
 
-    // Friday Deal takes priority over seller discounts.
-    const dealStarted =
-      !product.deal_start ||
-      new Date(product.deal_start).getTime() <= now;
+// Read the correct cart first.
+// Also check the old Live Shopping key so existing entries
+// are not abandoned during this correction.
+const storedCart =
+  await AsyncStorage.getItem(CART_STORAGE_KEY);
 
-    const dealNotExpired =
-      !product.deal_end ||
-      new Date(product.deal_end).getTime() >= now;
+const legacyCart =
+  storedCart === null
+    ? await AsyncStorage.getItem("@nasara_shopping_cart")
+    : null;
 
-    if (
-      product.is_deal === true &&
-      product.deal_price != null &&
-      dealStarted &&
-      dealNotExpired
-    ) {
-      finalPrice = Number(product.deal_price);
-    } else {
-      const discountNotExpired =
-        !product.discount_expires_at ||
-        new Date(product.discount_expires_at).getTime() >= now;
+const cartSource = storedCart ?? legacyCart;
 
-      if (
-        product.discount_enabled === true &&
-        product.discount_price != null &&
-        discountNotExpired
-      ) {
-        finalPrice = Number(product.discount_price);
-      }
-    }
+let cart = cartSource ? JSON.parse(cartSource) : [];
 
-    // Use Nasara's existing marketplace cart storage key.
-    const CART_STORAGE_KEY = "@nasara_shopping_cart";
+if (!Array.isArray(cart)) {
+  cart = [];
+}
 
-    const storedCart = await AsyncStorage.getItem(CART_STORAGE_KEY);
+const productId = String(product.id);
+const sellerId = String(product.user_id);
 
-    let cart = storedCart ? JSON.parse(storedCart) : [];
+const existingIndex = cart.findIndex(
+  (item: any) => String(item.id) === productId
+);
 
-    if (!Array.isArray(cart)) {
-      cart = [];
-    }
+if (existingIndex >= 0) {
+  cart[existingIndex] = {
+    ...cart[existingIndex],
+    id: productId,
+    seller_id: sellerId,
+    price: finalPrice,
+    quantity:
+      Number(cart[existingIndex].quantity || 1) + 1,
+  };
+} else {
+  cart.push({
+    id: productId,
+    title: product.title,
+    price: finalPrice,
+    quantity: 1,
+    image_url: product.image_url || null,
+    seller_id: sellerId,
+    seller_phone:
+      product.seller_phone || product.phone || null,
+    category: product.category || null,
+    location: product.location || null,
+  });
+}
 
-    const existingIndex = cart.findIndex(
-      (item: any) => String(item.id) === String(product.id)
-    );
+await AsyncStorage.setItem(
+  CART_STORAGE_KEY,
+  JSON.stringify(cart)
+);
+const totalQuantity = cart.reduce(
+  (total: number, item: any) =>
+    total + Number(item.quantity || 1),
+  0
+);
 
-    if (existingIndex >= 0) {
-      cart[existingIndex] = {
-        ...cart[existingIndex],
-        quantity: Number(cart[existingIndex].quantity || 1) + 1,
-      };
-    } else {
-      cart.push({
-        id: product.id,
-        title: product.title,
-        price: finalPrice,
-        quantity: 1,
-        image_url: product.image_url || null,
-        seller_id: product.user_id,
-        seller_phone: product.seller_phone || product.phone || null,
-        category: product.category || null,
-        location: product.location || null,
-      });
-    }
-
-    await AsyncStorage.setItem(
-      CART_STORAGE_KEY,
-      JSON.stringify(cart)
-    );
-
+setCartCount(totalQuantity);
     showMessage(
       "Added to Cart",
       `${product.title} has been added to your shopping cart.`
@@ -364,7 +500,9 @@ const addToCart = async () => {
     setHostMuted(false);
     setExpandedVideo(false);
     speakerCheckingRef.current = false;
-
+    setLiveProducts([]);
+setProduct(null);
+setPinnedProductId(null);
     loadLive();
     loadMessages();
 
@@ -402,7 +540,7 @@ const addToCart = async () => {
   }, [id]);
 
 
-  // ==================================================
+ // ==================================================
 // 🛍️ LIVE SHOPPING PRODUCT REALTIME
 // ==================================================
 
@@ -417,27 +555,35 @@ useEffect(() => {
         event: "UPDATE",
         schema: "public",
         table: "live_streams",
-        filter: `id= eq.${String(id)}`,
+        filter: `id=eq.${String(id)}`,
       },
-      (payload: any) => {
+      async (payload: any) => {
         const updatedStream = payload.new;
 
-        // Update the local stream information.
         setLive((previous: any) => ({
           ...previous,
           ...updatedStream,
         }));
 
-        // Load the product the host has currently pinned.
-        const nextProductId =
-          updatedStream.pinned_product_id ??
-          updatedStream.product_id ??
-          null;
+        const updatedProductIds = Array.isArray(
+          updatedStream.product_ids
+        )
+          ? updatedStream.product_ids
+          : [];
 
-        void loadProduct(nextProductId);
+        await loadProducts(
+          updatedProductIds,
+          updatedStream.pinned_product_id ?? null,
+          updatedStream.product_id ?? null
+        );
       }
     )
-    .subscribe();
+    .subscribe((status) => {
+      console.log(
+        "Live shopping subscription:",
+        status
+      );
+    });
 
   return () => {
     supabase.removeChannel(channel);
@@ -881,15 +1027,54 @@ useEffect(() => {
     >
       {/* 🔴 STREAM TITLE */}
 
-      <Text
-        style={{
-          fontSize: 20,
-          fontWeight: "bold",
-          marginBottom: 6,
-        }}
-      >
-        🔴 {live.title}
-      </Text>
+      <View
+  style={{
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 10,
+    gap: 8,
+  }}
+>
+  <Text
+    numberOfLines={1}
+    style={{
+      flex: 1,
+      fontSize: 19,
+      fontWeight: "900",
+      color: "#07111F",
+    }}
+  >
+    🔴 {live.title}
+  </Text>
+
+  <View
+    style={{
+      backgroundColor: "#FEE2E2",
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+      borderRadius: 18,
+    }}
+  >
+    <Text style={{ color: "#991B1B", fontWeight: "900" }}>
+      👁️ {viewerCount}
+    </Text>
+  </View>
+
+  <TouchableOpacity
+    onPress={() => router.push("/cart" as any)}
+    style={{
+      backgroundColor: "#E8B84A",
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 18,
+    }}
+  >
+    <Text style={{ color: "#07111F", fontWeight: "900" }}>
+      🛒 {cartCount}
+    </Text>
+  </TouchableOpacity>
+</View>
 
       {/* ==================================================
           🎥 VIDEO PLAYER
@@ -915,6 +1100,7 @@ useEffect(() => {
             canPublish={viewer.canPublish === true}
             cameraEnabled={cameraEnabled}
             hostMuted={hostMuted}
+            onParticipantCountChange={setViewerCount}
           />
         ) : embedUrl ? (
           Platform.OS === "web" ? (
@@ -962,33 +1148,168 @@ useEffect(() => {
           </View>
         )}
 
-       {/* 🛍️ BUY NOW */}
-        {product && (
+      {/* ==================================================
+    🛍️ LIVE PRODUCT PINS OVER VIDEO
+================================================== */}
+
+{liveProducts.length > 0 && (
+  <View
+    style={{
+      position: "absolute",
+      top: 8,
+      left: 8,
+      right: 8,
+      zIndex: 15,
+    }}
+  >
+    <FlatList
+      horizontal
+      data={liveProducts}
+      keyExtractor={(item) => String(item.id)}
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={{
+        paddingRight: 8,
+      }}
+      renderItem={({ item }) => {
+        const isPinned =
+          String(item.id) === String(pinnedProductId);
+
+        const isSelected =
+          String(item.id) === String(product?.id);
+
+        return (
           <TouchableOpacity
-            onPress={addToCart}
-            activeOpacity={0.8}
+            onPress={() => setProduct(item)}
+            activeOpacity={0.85}
             style={{
-              position: "absolute",
-              bottom: 10,
-              right: 10,
-              backgroundColor: "#16a34a",
-              paddingHorizontal: 16,
-              paddingVertical: 10,
-              borderRadius: 20,
-              zIndex: 10,
+              width: 125,
+              marginRight: 8,
+              padding: 7,
+              borderRadius: 11,
+              backgroundColor: "rgba(7,17,31,0.94)",
+              borderWidth: isSelected ? 2 : 1,
+              borderColor: isPinned
+                ? "#E8B84A"
+                : isSelected
+                  ? "#16A34A"
+                  : "rgba(255,255,255,0.45)",
             }}
           >
+            {item.image_url ? (
+              <Image
+                source={{ uri: item.image_url }}
+                style={{
+                  width: "100%",
+                  height: 62,
+                  borderRadius: 7,
+                  backgroundColor: "#334155",
+                }}
+                resizeMode="cover"
+              />
+            ) : (
+              <View
+                style={{
+                  height: 62,
+                  borderRadius: 7,
+                  backgroundColor: "#334155",
+                  justifyContent: "center",
+                  alignItems: "center",
+                }}
+              >
+                <Text style={{ fontSize: 24 }}>📦</Text>
+              </View>
+            )}
+
             <Text
+              numberOfLines={1}
               style={{
-                color: "#FFFFFF",
-                fontWeight: "bold",
-                fontSize: 14,
+                color: "white",
+                fontSize: 11,
+                fontWeight: "800",
+                marginTop: 5,
               }}
             >
-              BUY NOW
+              {item.title}
             </Text>
+
+            <Text
+              style={{
+                color: "#E8B84A",
+                fontSize: 11,
+                fontWeight: "900",
+                marginTop: 3,
+              }}
+            >
+             GH₵ {getEffectivePrice(item).toFixed(2)}
+            </Text>
+
+            {isPinned && (
+              <Text
+                style={{
+                  color: "#E8B84A",
+                  fontSize: 9,
+                  fontWeight: "900",
+                  marginTop: 3,
+                }}
+              >
+                ● HOST PINNED
+              </Text>
+            )}
           </TouchableOpacity>
-        )}
+        );
+      }}
+    />
+  </View>
+)}
+
+{/* 🛒 BUY SELECTED PRODUCT */}
+
+{product && (
+  <TouchableOpacity
+    onPress={addToCart}
+    activeOpacity={0.8}
+    style={{
+      position: "absolute",
+      bottom: 10,
+      right: 10,
+      backgroundColor: "#16a34a",
+      paddingHorizontal: 16,
+      paddingVertical: 11,
+      borderRadius: 20,
+      zIndex: 20,
+    }}
+  >
+    <Text
+      style={{
+        color: "#FFFFFF",
+        fontWeight: "bold",
+        fontSize: 14,
+      }}
+    >
+      🛒 BUY NOW
+    </Text>
+  </TouchableOpacity>
+  
+)}
+<TouchableOpacity
+  onPress={() =>
+    setExpandedVideo((previous) => !previous)
+  }
+  style={{
+    position: "absolute",
+    top: 8,
+    right: 8,
+    zIndex: 30,
+    backgroundColor: "rgba(0,0,0,0.8)",
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 10,
+  }}
+>
+  <Text style={{ color: "white", fontWeight: "900" }}>
+    {expandedVideo ? "✕ CLOSE" : "⛶ EXPAND"}
+  </Text>
+</TouchableOpacity>
       </View>
       {/* ==================================================
           🎤 REQUEST TO SPEAK
