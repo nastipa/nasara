@@ -102,9 +102,12 @@ export default function WatchVideoScreen() {
 
       setLive(data);
 
-      if (data.product_id) {
-        loadProduct(data.product_id);
-      }
+     // 🛍️ Load the currently pinned product.
+// Fall back to the original product for older streams.
+
+await loadProduct(
+  data.pinned_product_id ?? data.product_id ?? null
+);
 
       // ==================================================
       // 🎥 CONNECT TO LIVEKIT
@@ -156,23 +159,42 @@ export default function WatchVideoScreen() {
   };
 
   // ==================================================
-  // 🛍️ LOAD PRODUCT
-  // ==================================================
+// 🛍️ LOAD NASARA MARKETPLACE PRODUCT
+// ==================================================
 
-  const loadProduct = async (productId: number) => {
-    const { data, error } = await supabase
-      .from("products")
-      .select("*")
-      .eq("id", productId)
-      .maybeSingle();
+const loadProduct = async (productId: number | null) => {
+  if (!productId) {
+    setProduct(null);
+    return;
+  }
 
-    if (error) {
-      console.log("Product load error:", error.message);
-      return;
-    }
+  const { data, error } = await (supabase as any)
+    .from("items_live")
+    .select(`
+      id,
+      title,
+      price,
+      image_url,
+      image_urls,
+      description,
+      stock,
+      category,
+      status,
+      deleted_at
+    `)
+    .eq("id", productId)
+    .eq("status", "active")
+    .is("deleted_at", null)
+    .maybeSingle();
 
-    setProduct(data ?? null);
-  };
+  if (error) {
+    console.log("Product load error:", error.message);
+    setProduct(null);
+    return;
+  }
+
+  setProduct(data ?? null);
+};
 
   // ==================================================
   // 💬 LOAD LIVE CHAT
@@ -248,6 +270,49 @@ export default function WatchVideoScreen() {
       supabase.removeChannel(channel);
     };
   }, [id]);
+
+
+  // ==================================================
+// 🛍️ LIVE SHOPPING PRODUCT REALTIME
+// ==================================================
+
+useEffect(() => {
+  if (!id) return;
+
+  const channel = supabase
+    .channel("live-shopping-" + String(id))
+    .on(
+      "postgres_changes",
+      {
+        event: "UPDATE",
+        schema: "public",
+        table: "live_streams",
+        filter: `id= eq.${String(id)}`,
+      },
+      (payload: any) => {
+        const updatedStream = payload.new;
+
+        // Update the local stream information.
+        setLive((previous: any) => ({
+          ...previous,
+          ...updatedStream,
+        }));
+
+        // Load the product the host has currently pinned.
+        const nextProductId =
+          updatedStream.pinned_product_id ??
+          updatedStream.product_id ??
+          null;
+
+        void loadProduct(nextProductId);
+      }
+    )
+    .subscribe();
+
+  return () => {
+    supabase.removeChannel(channel);
+  };
+}, [id]);
 
   // ==================================================
   // 💬 SEND LIVE CHAT MESSAGE — VIEWER
@@ -1094,14 +1159,30 @@ export default function WatchVideoScreen() {
             borderRadius: 12,
           }}
         >
-          <Image
-            source={{ uri: product.image }}
-            style={{
-              width: 70,
-              height: 70,
-              borderRadius: 10,
-            }}
-          />
+          {product.image_url ? (
+  <Image
+    source={{ uri: product.image_url }}
+    style={{
+      width: 70,
+      height: 70,
+      borderRadius: 10,
+      backgroundColor: "#f1f5f9",
+    }}
+  />
+) : (
+  <View
+    style={{
+      width: 70,
+      height: 70,
+      borderRadius: 10,
+      backgroundColor: "#e5e7eb",
+      justifyContent: "center",
+      alignItems: "center",
+    }}
+  >
+    <Text style={{ fontSize: 24 }}>📦</Text>
+  </View>
+)}
 
           <View
             style={{
@@ -1119,7 +1200,7 @@ export default function WatchVideoScreen() {
                 marginTop: 4,
               }}
             >
-              GHS {product.price}
+            GHS {Number(product.price ?? 0).toFixed(2)}
             </Text>
 
             <TouchableOpacity

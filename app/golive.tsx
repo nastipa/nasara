@@ -65,6 +65,10 @@ type LiveMessage = {
 type ActiveStream = {
   id: string;
   title: string;
+  live_type?: "normal" | "shopping" | null;
+  product_id?: number | null;
+  pinned_product_id?: number | null;
+  product_ids?: number[] | null;
 };
 
 type RoomConfig = {
@@ -87,6 +91,16 @@ type ApprovedSpeaker = SpeakerRequest & {
   is_connected?: boolean;
 };
 
+type LiveShoppingProduct = {
+  id: number;
+  title: string;
+  price: number | null;
+  image_url: string | null;
+  description: string | null;
+  stock: number | null;
+  category: string | null;
+};
+
 // 🟡 ==================================================
 // 🟡 MAIN SCREEN
 // 🟡 ==================================================
@@ -101,6 +115,28 @@ export default function GoLiveScreen() {
   const [title, setTitle] = useState("");
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(true);
+
+  // ==========================================
+// 🛍️ LIVE SHOPPING STATES
+// ==========================================
+
+const [liveType, setLiveType] = useState<"normal" | "shopping">("normal");
+
+const [availableProducts, setAvailableProducts] =
+  useState<LiveShoppingProduct[]>([]);
+
+const [selectedProductIds, setSelectedProductIds] =
+  useState<number[]>([]);
+
+const [pinnedProductId, setPinnedProductId] =
+  useState<number | null>(null);
+
+const [activeLiveProducts, setActiveLiveProducts] =
+  useState<LiveShoppingProduct[]>([]);
+
+const [productsLoading, setProductsLoading] = useState(false);
+
+const [pinningProduct, setPinningProduct] = useState(false);
 
   // ==========================================
   // 🔴 LIVE STREAM STATES
@@ -146,6 +182,7 @@ export default function GoLiveScreen() {
   const notificationInProgress = useRef<Set<string>>(new Set());
   const endingStream = useRef(false);
 
+  
   // 🟡 ==================================================
   // 🟡 MESSAGE HELPER
   // 🟡 ==================================================
@@ -174,6 +211,109 @@ export default function GoLiveScreen() {
     return session.access_token;
   }, []);
 
+  // ==========================================
+// 🛍️ LOAD SELLER'S ACTIVE MARKETPLACE PRODUCTS
+// ==========================================
+
+const loadSellerProducts = useCallback(async () => {
+  setProductsLoading(true);
+
+  try {
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
+
+    if (userError || !user) {
+      throw new Error("Please log in to select products.");
+    }
+
+    const { data, error } = await (supabase as any)
+      .from("items_live")
+      .select(
+        "id, title, price, image_url, description, stock, category"
+      )
+      .eq("user_id", user.id)
+      .eq("status", "active")
+      .is("deleted_at", null)
+      .order("created_at", { ascending: false });
+
+    if (error) throw error;
+
+    setAvailableProducts(
+      (data || []) as LiveShoppingProduct[]
+    );
+  } catch (error: any) {
+    console.error("Load marketplace products:", error);
+
+    showMessage(
+      "Products unavailable",
+      error?.message || "Could not load your active listings."
+    );
+  } finally {
+    setProductsLoading(false);
+  }
+}, []);
+
+// ==========================================
+// 🛍️ SELECT / DESELECT SHOPPING PRODUCTS
+// ==========================================
+
+const toggleShoppingProduct = (productId: number) => {
+  setSelectedProductIds((previous) => {
+    if (previous.includes(productId)) {
+      return previous.filter((id) => id !== productId);
+    }
+
+    return [...previous, productId];
+  });
+};
+
+// ==========================================
+// 🛍️ PIN PRODUCT DURING LIVE SHOPPING
+// ==========================================
+
+const pinShoppingProduct = async (productId: number) => {
+  if (!activeLiveId || pinningProduct) return;
+
+  if (!selectedProductIds.includes(productId)) {
+    showMessage(
+      "Product unavailable",
+      "This product was not selected for this live session."
+    );
+    return;
+  }
+
+  setPinningProduct(true);
+
+  try {
+    const { error } = await (supabase as any)
+      .from("live_streams")
+      .update({
+        pinned_product_id: productId,
+      })
+      .eq("id", activeLiveId)
+      .eq("user_id", (await supabase.auth.getUser()).data.user?.id);
+
+    if (error) throw error;
+
+    setPinnedProductId(productId);
+
+    showMessage(
+      "Product pinned",
+      "Viewers can now see this product during your live shopping session."
+    );
+  } catch (error: any) {
+    console.error("Pin product error:", error);
+
+    showMessage(
+      "Could not pin product",
+      error?.message || "Please try again."
+    );
+  } finally {
+    setPinningProduct(false);
+  }
+};
   // ==========================================
   // 🎤 LOAD PENDING SPEAKER REQUESTS
   // ==========================================
@@ -687,6 +827,34 @@ export default function GoLiveScreen() {
       setActiveTitle(stream.title || "Nasara Live");
       setConnected(false);
 
+      setLiveType(stream.live_type === "shopping" ? "shopping" : "normal");
+
+const savedProductIds = stream.product_ids || [];
+
+setSelectedProductIds(savedProductIds);
+setPinnedProductId(stream.pinned_product_id ?? null);
+
+if (stream.live_type === "shopping" && savedProductIds.length > 0) {
+  const { data, error } = await (supabase as any)
+    .from("items_live")
+    .select(
+      "id, title, price, image_url, description, stock, category"
+    )
+    .in("id", savedProductIds)
+    .eq("status", "active")
+    .is("deleted_at", null);
+
+  if (error) {
+    console.warn("Could not restore live products:", error.message);
+  } else {
+    setActiveLiveProducts(
+      (data || []) as LiveShoppingProduct[]
+    );
+  }
+} else {
+  setActiveLiveProducts([]);
+}
+
       try {
         const tokenData = await fetchLiveKitToken(stream.id);
 
@@ -735,7 +903,9 @@ export default function GoLiveScreen() {
 
         const { data, error } = await supabase
           .from("live_streams")
-          .select("id, title")
+         .select(
+  "id, title, live_type, product_id, pinned_product_id, product_ids"
+)
           .eq("user_id", user.id)
           .eq("status", "live")
           .eq("is_active", true)
@@ -785,7 +955,17 @@ export default function GoLiveScreen() {
       );
       return;
     }
-
+    
+    if (
+  liveType === "shopping" &&
+  selectedProductIds.length === 0
+) {
+  showMessage(
+    "Select products",
+    "Choose at least one active marketplace product before starting Live Shopping."
+  );
+  return;
+}
     if (loading) {
       return;
     }
@@ -831,11 +1011,28 @@ export default function GoLiveScreen() {
         await (supabase as any)
           .from("live_streams")
           .insert({
-            user_id: user.id,
-            title: title.trim(),
-            status: "live",
-            is_active: true,
-          })
+  user_id: user.id,
+  title: title.trim(),
+  status: "live",
+  is_active: true,
+
+  live_type: liveType,
+
+  product_ids:
+    liveType === "shopping"
+      ? selectedProductIds
+      : [],
+
+  product_id:
+    liveType === "shopping"
+      ? selectedProductIds[0]
+      : null,
+
+  pinned_product_id:
+    liveType === "shopping"
+      ? selectedProductIds[0]
+      : null,
+})
           .select("id, title")
           .single();
 
@@ -846,7 +1043,18 @@ export default function GoLiveScreen() {
       }
 
       createdStreamId = stream.id;
+      if (liveType === "shopping") {
+  setActiveLiveProducts(
+    availableProducts.filter((product) =>
+      selectedProductIds.includes(product.id)
+    )
+  );
 
+  setPinnedProductId(selectedProductIds[0]);
+} else {
+  setActiveLiveProducts([]);
+  setPinnedProductId(null);
+}
       // ==========================================
       // 🔴 REQUEST LIVEKIT HOST TOKEN
       // ==========================================
@@ -1228,6 +1436,79 @@ export default function GoLiveScreen() {
                 </Text>
               </View>
             </View>
+
+            {/* ====================================== */}
+{/* 🛍️ LIVE SHOPPING PRODUCT CONTROLS */}
+{/* ====================================== */}
+
+{liveType === "shopping" && (
+  <View
+    style={{
+      backgroundColor: COLORS.card,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: COLORS.gold,
+      padding: 14,
+      marginBottom: 20,
+    }}
+  >
+    <Text style={{ color: COLORS.gold, fontWeight: "900", fontSize: 15 }}>
+      🛍️ LIVE SHOPPING STUDIO
+    </Text>
+
+    <Text style={{ color: COLORS.muted, fontSize: 11, marginTop: 5, marginBottom: 12 }}>
+      Select which of your products viewers should see.
+    </Text>
+
+    {activeLiveProducts.map((product) => {
+      const isPinned = pinnedProductId === product.id;
+
+      return (
+        <View
+          key={product.id}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            padding: 11,
+            marginTop: 8,
+            backgroundColor: COLORS.cardLight,
+            borderRadius: 11,
+            borderWidth: 1,
+            borderColor: isPinned ? COLORS.gold : COLORS.border,
+          }}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: COLORS.white, fontWeight: "800" }}>
+              {product.title}
+            </Text>
+
+            <Text style={{ color: COLORS.gold, fontSize: 12, marginTop: 4 }}>
+              {product.price != null
+                ? `GHS ${Number(product.price).toFixed(2)}`
+                : "Price not set"}
+            </Text>
+          </View>
+
+          <TouchableOpacity
+            onPress={() => void pinShoppingProduct(product.id)}
+            disabled={pinningProduct || isPinned}
+            style={{
+              backgroundColor: isPinned ? COLORS.green : COLORS.gold,
+              paddingHorizontal: 12,
+              paddingVertical: 9,
+              borderRadius: 9,
+              opacity: pinningProduct ? 0.6 : 1,
+            }}
+          >
+            <Text style={{ color: COLORS.background, fontWeight: "900", fontSize: 11 }}>
+              {isPinned ? "PINNED" : "PIN PRODUCT"}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      );
+    })}
+  </View>
+)}
 
             {speakerRequests.length === 0 ? (
               <Text style={styles.emptySpeakers}>
@@ -1650,7 +1931,147 @@ export default function GoLiveScreen() {
         <Text style={styles.fieldLabel}>
           LIVE BROADCAST TITLE
         </Text>
+        {/* ====================================== */}
+{/* 🔴 BROADCAST TYPE */}
+{/* ====================================== */}
 
+<Text style={styles.fieldLabel}>
+  CHOOSE YOUR LIVE EXPERIENCE
+</Text>
+
+<View style={{ flexDirection: "row", gap: 10, marginBottom: 22 }}>
+  <TouchableOpacity
+    onPress={() => {
+      setLiveType("normal");
+      setSelectedProductIds([]);
+    }}
+    style={{
+      flex: 1,
+      padding: 15,
+      borderRadius: 13,
+      backgroundColor:
+        liveType === "normal" ? "#263044" : COLORS.card,
+      borderWidth: 1,
+      borderColor:
+        liveType === "normal" ? COLORS.gold : COLORS.border,
+    }}
+  >
+    <Ionicons name="videocam" size={25} color={COLORS.gold} />
+
+    <Text style={{ color: COLORS.white, fontWeight: "900", marginTop: 9 }}>
+      Normal Go Live
+    </Text>
+
+    <Text style={{ color: COLORS.muted, fontSize: 11, marginTop: 5 }}>
+      Broadcast, chat and interact with viewers.
+    </Text>
+  </TouchableOpacity>
+
+  <TouchableOpacity
+    onPress={() => {
+      setLiveType("shopping");
+      void loadSellerProducts();
+    }}
+    style={{
+      flex: 1,
+      padding: 15,
+      borderRadius: 13,
+      backgroundColor:
+        liveType === "shopping" ? "#263044" : COLORS.card,
+      borderWidth: 1,
+      borderColor:
+        liveType === "shopping" ? COLORS.gold : COLORS.border,
+    }}
+  >
+    <Ionicons name="cart" size={25} color={COLORS.gold} />
+
+    <Text style={{ color: COLORS.white, fontWeight: "900", marginTop: 9 }}>
+      Live Shopping
+    </Text>
+
+    <Text style={{ color: COLORS.muted, fontSize: 11, marginTop: 5 }}>
+      Showcase products and receive orders.
+    </Text>
+  </TouchableOpacity>
+</View>
+
+{/* ====================================== */}
+{/* 🛍️ SELECT MARKETPLACE PRODUCTS */}
+{/* ====================================== */}
+
+{liveType === "shopping" && (
+  <View
+    style={{
+      backgroundColor: COLORS.card,
+      borderWidth: 1,
+      borderColor: COLORS.border,
+      borderRadius: 15,
+      padding: 14,
+      marginBottom: 22,
+    }}
+  >
+    <Text style={{ color: COLORS.gold, fontWeight: "900", fontSize: 13 }}>
+      SELECT YOUR MARKETPLACE PRODUCTS
+    </Text>
+
+    <Text style={{ color: COLORS.muted, fontSize: 11, marginTop: 5, marginBottom: 13 }}>
+      Select the products you want to showcase. You can switch between them during your broadcast.
+    </Text>
+
+    {productsLoading ? (
+      <ActivityIndicator color={COLORS.gold} />
+    ) : availableProducts.length === 0 ? (
+      <Text style={{ color: COLORS.muted, fontSize: 12, paddingVertical: 15 }}>
+        You have no active marketplace listings. Create an active listing before starting Live Shopping.
+      </Text>
+    ) : (
+      availableProducts.map((product) => {
+        const selected = selectedProductIds.includes(product.id);
+
+        return (
+          <TouchableOpacity
+            key={product.id}
+            onPress={() => toggleShoppingProduct(product.id)}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              padding: 10,
+              marginTop: 8,
+              borderRadius: 11,
+              borderWidth: 1,
+              borderColor: selected ? COLORS.gold : COLORS.border,
+              backgroundColor: selected ? "#263044" : COLORS.cardLight,
+            }}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: COLORS.white, fontWeight: "800", fontSize: 13 }}>
+                {product.title}
+              </Text>
+
+              <Text style={{ color: COLORS.gold, fontSize: 12, marginTop: 4 }}>
+                {product.price != null ? `GHS ${Number(product.price).toFixed(2)}` : "Price not set"}
+              </Text>
+
+              <Text style={{ color: COLORS.muted, fontSize: 10, marginTop: 3 }}>
+                Stock: {product.stock ?? "Not specified"}
+              </Text>
+            </View>
+
+            <Ionicons
+              name={selected ? "checkbox" : "square-outline"}
+              size={23}
+              color={selected ? COLORS.gold : COLORS.muted}
+            />
+          </TouchableOpacity>
+        );
+      })
+    )}
+
+    <Text style={{ color: COLORS.gold, fontSize: 11, fontWeight: "800", marginTop: 12 }}>
+      {selectedProductIds.length} product(s) selected
+    </Text>
+  </View>
+)}
         <TextInput
           value={title}
           onChangeText={setTitle}
@@ -1727,12 +2148,22 @@ export default function GoLiveScreen() {
           style={[
             styles.startButton,
             {
-              opacity:
-                loading || !title.trim() ? 0.6 : 1,
+             opacity:
+  loading ||
+  !title.trim() ||
+  productsLoading ||
+  (liveType === "shopping" && selectedProductIds.length === 0)
+    ? 0.6
+    : 1,
             },
           ]}
           onPress={startLive}
-          disabled={loading || !title.trim()}
+          disabled={
+  loading ||
+  !title.trim() ||
+  productsLoading ||
+  (liveType === "shopping" && selectedProductIds.length === 0)
+}
         >
           {loading ? (
             <>
