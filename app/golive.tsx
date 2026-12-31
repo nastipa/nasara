@@ -130,6 +130,12 @@ const [selectedProductIds, setSelectedProductIds] =
 
 const [pinnedProductId, setPinnedProductId] =
   useState<number | null>(null);
+  // Add products while the broadcast is already running
+const [showLiveProductPicker, setShowLiveProductPicker] =
+  useState(false);
+
+const [additionalProductIds, setAdditionalProductIds] =
+  useState<number[]>([]);
 
 const [activeLiveProducts, setActiveLiveProducts] =
   useState<LiveShoppingProduct[]>([]);
@@ -308,6 +314,148 @@ const pinShoppingProduct = async (productId: number) => {
 
     showMessage(
       "Could not pin product",
+      error?.message || "Please try again."
+    );
+  } finally {
+    setPinningProduct(false);
+  }
+};
+
+// ==========================================
+// 🛍️ OPEN PRODUCT CATALOGUE DURING LIVE
+// ==========================================
+
+const openLiveProductPicker = async () => {
+  setAdditionalProductIds([]);
+  setShowLiveProductPicker(true);
+
+  // Refresh the seller's catalogue while live.
+  await loadSellerProducts();
+};
+
+// ==========================================
+// 🛍️ SELECT ADDITIONAL LIVE PRODUCTS
+// ==========================================
+
+const toggleAdditionalProduct = (productId: number) => {
+  setAdditionalProductIds((previous) =>
+    previous.includes(productId)
+      ? previous.filter((id) => id !== productId)
+      : [...previous, productId]
+  );
+};
+
+// ==========================================
+// 🛍️ ADD PRODUCTS TO THE RUNNING LIVE
+// ==========================================
+
+const addProductsToLive = async () => {
+  if (!activeLiveId || additionalProductIds.length === 0) {
+    return;
+  }
+
+  if (pinningProduct) return;
+
+  setPinningProduct(true);
+
+  try {
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
+
+    if (userError || !user) {
+      throw new Error("Please log in again.");
+    }
+
+    // Confirm the current live session belongs to this seller.
+    const { data: stream, error: streamError } = await (supabase as any)
+      .from("live_streams")
+      .select("product_ids, pinned_product_id")
+      .eq("id", activeLiveId)
+      .eq("user_id", user.id)
+      .eq("status", "live")
+      .eq("is_active", true)
+      .single();
+
+    if (streamError || !stream) {
+      throw streamError || new Error("Your live session was not found.");
+    }
+
+    // Revalidate selected products against the seller's active listings.
+    const { data: products, error: productsError } = await (supabase as any)
+      .from("items_live")
+      .select("id, title, price, image_url, description, stock, category")
+      .eq("user_id", user.id)
+      .eq("status", "active")
+      .is("deleted_at", null)
+      .in("id", additionalProductIds);
+
+    if (productsError) throw productsError;
+
+    if (!products || products.length !== additionalProductIds.length) {
+      throw new Error(
+        "Some selected products are no longer active. Refresh your catalogue and try again."
+      );
+    }
+
+    // Preserve existing products and add only new selections.
+    const existingIds: number[] = Array.isArray(stream.product_ids)
+      ? stream.product_ids.map(Number)
+      : [];
+
+    const newIds = products
+      .map((item: LiveShoppingProduct) => Number(item.id))
+      .filter((id: number) => !existingIds.includes(id));
+
+    if (newIds.length === 0) {
+      showMessage(
+        "Already added",
+        "Those products are already part of your live shopping session."
+      );
+      setShowLiveProductPicker(false);
+      return;
+    }
+
+    const mergedIds = [...existingIds, ...newIds];
+
+    // Update only product_ids. Do not change the featured product.
+    const { error: updateError } = await (supabase as any)
+      .from("live_streams")
+      .update({
+        product_ids: mergedIds,
+      })
+      .eq("id", activeLiveId)
+      .eq("user_id", user.id);
+
+    if (updateError) throw updateError;
+
+    // Update the seller's screen immediately.
+    setActiveLiveProducts((previous) => {
+      const combined = [...previous];
+
+      for (const product of products as LiveShoppingProduct[]) {
+        if (!combined.some((item) => item.id === product.id)) {
+          combined.push(product);
+        }
+      }
+
+      return combined;
+    });
+
+    setSelectedProductIds(mergedIds);
+    setAdditionalProductIds([]);
+    setShowLiveProductPicker(false);
+
+    showMessage(
+      "Products added",
+      `${newIds.length} new product(s) added to your live shopping session.`
+    );
+  } catch (error: any) {
+    console.error("Add live products error:", error);
+
+    showMessage(
+      "Could not add products",
       error?.message || "Please try again."
     );
   } finally {
@@ -1459,6 +1607,175 @@ if (stream.live_type === "shopping" && savedProductIds.length > 0) {
     <Text style={{ color: COLORS.gold, fontWeight: "900", fontSize: 15 }}>
       🛍️ LIVE SHOPPING STUDIO
     </Text>
+    <TouchableOpacity
+  onPress={() => void openLiveProductPicker()}
+  style={{
+    backgroundColor: COLORS.gold,
+    borderRadius: 11,
+    paddingVertical: 13,
+    paddingHorizontal: 14,
+    marginTop: 12,
+    marginBottom: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  }}
+>
+  <Ionicons name="add-circle" size={20} color={COLORS.background} />
+
+  <Text
+    style={{
+      color: COLORS.background,
+      fontWeight: "900",
+      fontSize: 13,
+    }}
+  >
+    ADD MORE PRODUCTS WHILE LIVE
+  </Text>
+</TouchableOpacity>
+
+{showLiveProductPicker && (
+  <View
+    style={{
+      backgroundColor: COLORS.cardLight,
+      borderRadius: 12,
+      padding: 12,
+      marginBottom: 14,
+      borderWidth: 1,
+      borderColor: COLORS.gold,
+    }}
+  >
+    <Text
+      style={{
+        color: COLORS.white,
+        fontWeight: "900",
+        fontSize: 13,
+      }}
+    >
+      SELECT ADDITIONAL PRODUCTS
+    </Text>
+
+    <Text
+      style={{
+        color: COLORS.muted,
+        fontSize: 11,
+        marginTop: 5,
+        marginBottom: 10,
+      }}
+    >
+      Your existing live products will remain available.
+    </Text>
+
+    {productsLoading ? (
+      <ActivityIndicator color={COLORS.gold} />
+    ) : availableProducts.filter(
+        (item) =>
+          !activeLiveProducts.some(
+            (active) => active.id === item.id
+          )
+      ).length === 0 ? (
+      <Text style={{ color: COLORS.muted, fontSize: 12, padding: 10 }}>
+        No additional active products available.
+      </Text>
+    ) : (
+      availableProducts
+        .filter(
+          (item) =>
+            !activeLiveProducts.some(
+              (active) => active.id === item.id
+            )
+        )
+        .map((product) => {
+          const selected = additionalProductIds.includes(product.id);
+
+          return (
+            <TouchableOpacity
+              key={product.id}
+              onPress={() => toggleAdditionalProduct(product.id)}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                padding: 11,
+                marginTop: 7,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: selected ? COLORS.gold : COLORS.border,
+                backgroundColor: selected ? "#263044" : COLORS.card,
+              }}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: COLORS.white, fontWeight: "800" }}>
+                  {product.title}
+                </Text>
+
+                <Text style={{ color: COLORS.gold, fontSize: 11, marginTop: 4 }}>
+                  {product.price != null
+                    ? `GH₵ ${Number(product.price).toFixed(2)}`
+                    : "Price not set"}
+                </Text>
+
+                <Text style={{ color: COLORS.muted, fontSize: 10, marginTop: 3 }}>
+                  Stock: {product.stock ?? "Not specified"}
+                </Text>
+              </View>
+
+              <Ionicons
+                name={selected ? "checkbox" : "square-outline"}
+                size={23}
+                color={selected ? COLORS.gold : COLORS.muted}
+              />
+            </TouchableOpacity>
+          );
+        })
+    )}
+
+    <Text style={{ color: COLORS.gold, fontWeight: "800", fontSize: 11, marginTop: 12 }}>
+      {additionalProductIds.length} additional product(s) selected
+    </Text>
+
+    <View style={{ flexDirection: "row", gap: 9, marginTop: 12 }}>
+      <TouchableOpacity
+        onPress={() => setShowLiveProductPicker(false)}
+        style={{
+          flex: 1,
+          backgroundColor: COLORS.card,
+          borderRadius: 9,
+          padding: 12,
+          alignItems: "center",
+        }}
+      >
+        <Text style={{ color: COLORS.white, fontWeight: "800" }}>
+          CANCEL
+        </Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        onPress={() => void addProductsToLive()}
+        disabled={pinningProduct || additionalProductIds.length === 0}
+        style={{
+          flex: 1,
+          backgroundColor: COLORS.gold,
+          borderRadius: 9,
+          padding: 12,
+          alignItems: "center",
+          opacity:
+            pinningProduct || additionalProductIds.length === 0
+              ? 0.5
+              : 1,
+        }}
+      >
+        {pinningProduct ? (
+          <ActivityIndicator color={COLORS.background} />
+        ) : (
+          <Text style={{ color: COLORS.background, fontWeight: "900" }}>
+            ADD TO LIVE
+          </Text>
+        )}
+      </TouchableOpacity>
+    </View>
+  </View>
+)}
 
     <Text style={{ color: COLORS.muted, fontSize: 11, marginTop: 5, marginBottom: 12 }}>
       Select which of your products viewers should see.

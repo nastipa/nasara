@@ -28,6 +28,7 @@ type CartItem = {
   title: string;
   price: number;
   quantity: number;
+  stock?: number | null;
   image_url?: string | null;
   seller_id: string;
   seller_phone?: string | null;
@@ -121,7 +122,7 @@ export default function CartScreen() {
     const { data: products, error: productsError } =
       await (supabase as any)
         .from("items_live")
-        .select("id,user_id")
+        .select("id,user_id, stock")
         .in(
           "id",
           validItems.map((item) => item.id)
@@ -133,36 +134,55 @@ export default function CartScreen() {
       );
     }
 
-    const ownerMap = new Map<string, string>();
+    // ============================================================
+// VERIFY SELLER AND REFRESH CURRENT PRODUCT STOCK
+// ============================================================
 
-    (products || []).forEach((product: any) => {
-      if (product.id && product.user_id) {
-        ownerMap.set(
-          String(product.id),
-          String(product.user_id)
-        );
-      }
-    });
+const productMap = new Map<string, any>();
 
-    // Replace any incorrect seller_id stored in the cart.
-    const correctedCart: CartItem[] = validItems.map(
-      (item) => {
-        const actualSellerId = ownerMap.get(
-          String(item.id)
-        );
+(products || []).forEach((product: any) => {
+  if (product.id) {
+    productMap.set(String(product.id), product);
+  }
+});
 
-        if (!actualSellerId) {
-          throw new Error(
-            `Could not identify the seller of ${item.title}.`
-          );
-        }
-
-        return {
-          ...item,
-          seller_id: actualSellerId,
-        };
-      }
+// Replace incorrect seller IDs and refresh stock.
+const correctedCart: CartItem[] = validItems.map(
+  (item) => {
+    const actualProduct = productMap.get(
+      String(item.id)
     );
+
+    if (!actualProduct?.user_id) {
+      throw new Error(
+        `Could not identify the seller of ${item.title}.`
+      );
+    }
+
+    const actualStock =
+      actualProduct.stock === null ||
+      actualProduct.stock === undefined
+        ? null
+        : Number(actualProduct.stock);
+
+    // If stock is tracked, don't retain a quantity
+    // higher than the available inventory.
+    const safeQuantity =
+      actualStock === null
+        ? Number(item.quantity)
+        : Math.min(
+            Number(item.quantity),
+            Math.max(0, actualStock)
+          );
+
+    return {
+      ...item,
+      seller_id: String(actualProduct.user_id),
+      stock: actualStock,
+      quantity: safeQuantity,
+    };
+  }
+);
 
     // Save verified seller IDs back into local cart storage.
     await AsyncStorage.setItem(
@@ -230,48 +250,113 @@ export default function CartScreen() {
   };
 
   // ============================================================
-  // QUANTITY
-  // ============================================================
-
-  const changeQuantity = async (
-    productId: string,
-    change: number
-  ) => {
-    const updatedCart = cartItems.map((item) => {
-      if (item.id !== productId) {
-        return item;
-      }
-
-      return {
-        ...item,
-        quantity: Math.max(1, item.quantity + change),
-      };
-    });
-
-    await saveCart(updatedCart);
-  };
-
- // ============================================================
-// REMOVE PRODUCT
+// QUANTITY WITH STOCK PROTECTION
 // ============================================================
 
-const removeProduct = async (productId: string) => {
-  const product = cartItems.find(
+const changeQuantity = async (
+  productId: string,
+  change: number
+) => {
+  const selectedItem = cartItems.find(
     (item) => item.id === productId
   );
 
-  const updatedCart = cartItems.filter(
-    (item) => item.id !== productId
-  );
+  if (!selectedItem) return;
+
+  const currentQuantity = Number(selectedItem.quantity);
+
+  const newQuantity = currentQuantity + change;
+
+  // Always allow the buyer to reduce quantity.
+  if (newQuantity < 1) return;
+
+  // Enforce stock only when inventory is tracked.
+  if (
+    change > 0 &&
+    selectedItem.stock !== null &&
+    selectedItem.stock !== undefined
+  ) {
+    const availableStock = Number(selectedItem.stock);
+
+    if (
+      !Number.isFinite(availableStock) ||
+      newQuantity > availableStock
+    ) {
+      showMessage(
+        "Stock Limit Reached",
+        `Only ${availableStock} units of ${selectedItem.title} are available.`
+      );
+      return;
+    }
+  }
+
+  const updatedCart = cartItems.map((item) => {
+    if (item.id !== productId) {
+      return item;
+    }
+
+    return {
+      ...item,
+      quantity: newQuantity,
+    };
+  });
 
   await saveCart(updatedCart);
-
-  showMessage(
-    "Product Removed",
-    `${product?.title || "This product"}" has been removed from your cart.`
-  );
 };
 
+// ============================================================
+// REMOVE PRODUCT — SYNC WITH LATEST SAVED CART
+// ============================================================
+
+const removeProduct = async (productId: string) => {
+  try {
+    setSaving(true);
+
+    // Read the latest cart directly from storage.
+    const savedCart = await AsyncStorage.getItem(
+      CART_STORAGE_KEY
+    );
+
+    const latestCart = savedCart
+      ? JSON.parse(savedCart)
+      : [];
+
+    if (!Array.isArray(latestCart)) {
+      throw new Error("Invalid cart data.");
+    }
+
+    const product = latestCart.find(
+      (item: any) => String(item.id) === String(productId)
+    );
+
+    // Remove only the selected product.
+    const updatedCart = latestCart.filter(
+      (item: any) => String(item.id) !== String(productId)
+    );
+
+    // Save the updated cart before updating the screen.
+    await AsyncStorage.setItem(
+      CART_STORAGE_KEY,
+      JSON.stringify(updatedCart)
+    );
+
+    setCartItems(updatedCart);
+
+    showMessage(
+      "Product Removed",
+      `${product?.title || "Product"} has been removed from your cart.`
+    );
+  } catch (error: any) {
+    console.log("Product removal error:", error);
+
+    showMessage(
+      "Unable to Remove Product",
+      "Please try again."
+    );
+  } finally {
+    setSaving(false);
+  }
+};
 // ============================================================
 // CLEAR CART
 // ============================================================
@@ -343,8 +428,8 @@ const clearCart = async () => {
     [cartItems]
   );
 
- // ============================================================
-// CHECKOUT NAVIGATION
+// ============================================================
+// CHECKOUT NAVIGATION WITH STOCK VALIDATION
 // ============================================================
 
 const handleCheckout = () => {
@@ -356,9 +441,33 @@ const handleCheckout = () => {
     return;
   }
 
+  const unavailableItem = cartItems.find((item) => {
+    if (
+      item.stock === null ||
+      item.stock === undefined
+    ) {
+      return false;
+    }
+
+    return (
+      item.stock <= 0 ||
+      item.quantity > item.stock
+    );
+  });
+
+  if (unavailableItem) {
+    showMessage(
+      "Stock Unavailable",
+      `${unavailableItem.title} has only ${Math.max(
+        0,
+        Number(unavailableItem.stock)
+      )} units available. Please adjust your cart.`
+    );
+    return;
+  }
+
   router.push("/checkout");
 };
-
   // ============================================================
   // LOADING SCREEN
   // ============================================================
@@ -561,6 +670,22 @@ const handleCheckout = () => {
                           {money(item.price)}
                         </Text>
 
+                        {item.stock !== null &&
+ item.stock !== undefined && (
+  <Text
+    style={{
+      color: item.stock <= 5 ? RED : GREEN,
+      fontSize: 10,
+      fontWeight: "800",
+      marginTop: 4,
+    }}
+  >
+    {item.stock <= 0
+      ? "❌ Sold Out"
+      : `📦 ${item.stock} available`}
+  </Text>
+)}
+
                         <Text style={styles.lineTotal}>
                           Subtotal:{" "}
                           {money(item.price * item.quantity)}
@@ -590,17 +715,31 @@ const handleCheckout = () => {
                               {item.quantity}
                             </Text>
 
-                            <TouchableOpacity
-                              style={styles.quantityButton}
-                              disabled={saving}
-                              onPress={() =>
-                                changeQuantity(item.id, 1)
-                              }
-                            >
-                              <Text style={styles.quantityButtonText}>
-                                +
-                              </Text>
-                            </TouchableOpacity>
+                           <TouchableOpacity
+  style={[
+    styles.quantityButton,
+    item.stock !== null &&
+      item.stock !== undefined &&
+      item.quantity >= item.stock &&
+      styles.disabledQuantityButton,
+  ]}
+  disabled={
+    saving ||
+    (
+      item.stock !== null &&
+      item.stock !== undefined &&
+      item.quantity >= item.stock
+    )
+  }
+  onPress={() =>
+    changeQuantity(item.id, 1)
+  }
+>
+  <Text style={styles.quantityButtonText}>
+    +
+  </Text>
+</TouchableOpacity>
+                             
                           </View>
 
                           <TouchableOpacity

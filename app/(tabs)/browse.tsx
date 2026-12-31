@@ -64,6 +64,7 @@ type Item = {
   id: string;
   title?: string;
   price?: number;
+  stock?: number | null;
   is_deal?: boolean;
   deal_price?: number;
   deal_start?: string;
@@ -141,6 +142,47 @@ const getItemFinalPrice = (item: Item): number => {
   return Number(item.price);
 };
 
+// =====================================================
+// 📦 PRODUCT STOCK STATUS
+// =====================================================
+
+const getStockStatus = (item: Item) => {
+  if (
+    item.stock === null ||
+    item.stock === undefined
+  ) {
+    return null;
+  }
+
+  const stock = Number(item.stock);
+
+  if (!Number.isFinite(stock)) return null;
+
+  if (stock <= 0) {
+    return {
+      label: "❌ Sold Out",
+      color: "#DC2626",
+      background: "#FEE2E2",
+      available: false,
+    };
+  }
+
+  if (stock <= 5) {
+    return {
+      label: `🔥 Only ${stock} left`,
+      color: "#B45309",
+      background: "#FEF3C7",
+      available: true,
+    };
+  }
+
+  return {
+    label: `📦 ${stock} available`,
+    color: "#07865B",
+    background: "#DCFCE7",
+    available: true,
+  };
+};
 // =====================================================
 // SELLER DISCOUNT PERCENTAGE
 // =====================================================
@@ -657,6 +699,7 @@ const loadLiveStreams = async () => {
           id,
           title,
           price,
+          stock,
           deal_price,
           is_deal,
           deal_start,
@@ -719,6 +762,7 @@ const loadLiveStreams = async () => {
           original_id: String(i.id),
           title: i.title,
           price: i.price,
+          stock: i.stock ?? null,
           is_deal: i.is_deal,
           deal_price: i.deal_price,
           deal_start: i.deal_start,
@@ -917,7 +961,19 @@ const loadLiveStreams = async () => {
 
 const addToCart = async (item: Item) => {
   try {
+    // 📦 PREVENT ADDING SOLD-OUT PRODUCTS
+
+    const stockStatus = getStockStatus(item);
+
+    if (stockStatus && !stockStatus.available) {
+      showMessage(
+        "Product Sold Out",
+        "This product is currently unavailable."
+      );
+      return;
+    }
     // Only actual products can be added.
+
     if (
       !["item", "promoted", "boosted"].includes(
         item.type || ""
@@ -982,6 +1038,20 @@ const finalPrice = getItemFinalPrice(item);
     let updatedCart: CartItem[];
 
     if (existingIndex >= 0) {
+  const existingQuantity =
+    cartItems[existingIndex].quantity;
+
+  if (
+    item.stock !== null &&
+    item.stock !== undefined &&
+    existingQuantity + 1 > Number(item.stock)
+  ) {
+    showMessage(
+      "Stock Limit Reached",
+      `Only ${item.stock} units are currently available.`
+    );
+    return;
+  }
       updatedCart = cartItems.map((cartItem) =>
         cartItem.id === productId
           ? {
@@ -1044,6 +1114,7 @@ const finalPrice = getItemFinalPrice(item);
   id,
   title,
   price,
+  stock,
   deal_price,
   is_deal,
   deal_start,
@@ -1092,6 +1163,7 @@ discount_expires_at,
           original_id: String(item.id),
           title: item.title,
           price: item.price,
+          stock: item.stock ?? null,
           image_url: images[0] || null,
           image_urls: images,
           video_url: item.video_url,
@@ -2126,7 +2198,7 @@ is_negotiable: Boolean(b.is_negotiable),
           userVerifiedMap[item.user_id || ""] === true;
 
         const dealTime = getDealTimeLeft(item.deal_end);
-
+        const stockStatus = getStockStatus(item);
         return (
           <TouchableOpacity
             activeOpacity={0.95}
@@ -2351,6 +2423,30 @@ is_negotiable: Boolean(b.is_negotiable),
                   </TouchableOpacity>
                 </View>
               ) : null}
+
+              {/* 📦 PRODUCT STOCK AVAILABILITY */}
+
+{stockStatus && (
+  <View
+    style={[
+      styles.stockStatusContainer,
+      {
+        backgroundColor: stockStatus.background,
+      },
+    ]}
+  >
+    <Text
+      style={[
+        styles.stockStatusText,
+        {
+          color: stockStatus.color,
+        },
+      ]}
+    >
+      {stockStatus.label}
+    </Text>
+  </View>
+)}
 
               {/* 🟡 ACTIONS */}
 
@@ -3541,5 +3637,19 @@ discountLabel: {
   paddingVertical: 5,
   borderRadius: 6,
   alignSelf: "flex-start",
+},
+// 📦 PRODUCT STOCK
+
+stockStatusContainer: {
+  alignSelf: "flex-start",
+  paddingHorizontal: 9,
+  paddingVertical: 6,
+  borderRadius: 7,
+  marginTop: 9,
+},
+
+stockStatusText: {
+  fontSize: 10,
+  fontWeight: "900",
 },
 });

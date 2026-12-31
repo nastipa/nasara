@@ -284,6 +284,7 @@ export default function Sell() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [price, setPrice] = useState("");
+  const [stock, setStock] = useState("");
   const [location, setLocation] = useState("");
   const [sellerPhone, setSellerPhone] = useState("");
   const [category, setCategory] = useState("");
@@ -676,6 +677,24 @@ const showMessage = (
 // --------------------------------------------------------
 
 const numericPrice = Number(price.trim());
+// 📦 STOCK VALIDATION
+
+const numericStock =
+  stock.trim() === "" ? null : Number(stock);
+
+if (
+  numericStock !== null &&
+  (
+    !Number.isInteger(numericStock) ||
+    numericStock < 0
+  )
+) {
+  showMessage(
+    "Invalid stock quantity",
+    "Enter a whole number of 0 or more."
+  );
+  return;
+}
 
 if (!price.trim()) {
   showMessage(
@@ -859,6 +878,7 @@ if (
           description: description.trim(),
 
          price: numericPrice,
+         stock: numericStock,
 
           is_deal: isDeal,
 
@@ -919,6 +939,7 @@ longitude,
       setTitle("");
       setDescription("");
       setPrice("");
+      setStock("");
       setLocation("");
       setSellerPhone("");
       setCategory("");
@@ -1250,7 +1271,55 @@ longitude,
             onChangeText={setPrice}
           />
         </View>
+        {/* ------------------------------------------------ */}
+        {/* 📦 STOCK QUANTITY */}
+        {/* ------------------------------------------------ */}
 
+        <InputLabel title="Available Stock Quantity (Optional)" />
+
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            backgroundColor: "#F8F9FC",
+            borderWidth: 1,
+            borderColor: COLORS.border,
+            borderRadius: 14,
+            paddingHorizontal: 13,
+          }}
+        >
+          <Text style={{ fontSize: 23 }}>📦</Text>
+
+          <TextInput
+            placeholder="Enter available quantity (e.g. 25)"
+            placeholderTextColor={COLORS.muted}
+            keyboardType="number-pad"
+            style={{
+              flex: 1,
+              paddingVertical: 14,
+              paddingHorizontal: 10,
+              color: COLORS.text,
+              fontSize: 14,
+            }}
+            value={stock}
+            onChangeText={(value) =>
+              setStock(value.replace(/[^0-9]/g, ""))
+            }
+            maxLength={8}
+          />
+        </View>
+
+        <Text
+          style={{
+            color: COLORS.muted,
+            fontSize: 10,
+            marginTop: 6,
+            lineHeight: 16,
+          }}
+        >
+          📊 Enter how many units you have available. Leave blank
+          if you do not want to track stock. Enter 0 if sold out.
+        </Text>
         {/* ------------------------------------------------ */}
         {/* 📍 LOCATION */}
         {/* ------------------------------------------------ */}
