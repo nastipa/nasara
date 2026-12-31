@@ -1069,10 +1069,11 @@ export default function WatchVideoScreen() {
   const renderLiveComments = () => (
     <View
       style={{
-        position: "absolute",
-        left: 10,
-        right: 10,
-        bottom: 10,
+       position: expandedVideo ? "absolute" : "relative",
+left: expandedVideo ? 10 : undefined,
+right: expandedVideo ? 10 : undefined,
+bottom: expandedVideo ? 10 : undefined,
+marginTop: expandedVideo ? 0 : 12,
         padding: 10,
         borderRadius: 16,
         backgroundColor: "rgba(7,17,31,0.88)",
@@ -1369,6 +1370,87 @@ export default function WatchVideoScreen() {
               </Text>
             </TouchableOpacity>
           </View>
+          {/* =========================================
+    🛍️ EXPANDED LIVE PRODUCT PINS
+========================================= */}
+
+{liveProducts.length > 0 && (
+  <View
+    style={{
+      position: "absolute",
+      top: Platform.OS === "ios" ? 105 : 75,
+      left: 10,
+      right: 10,
+      zIndex: 30,
+    }}
+  >
+    <FlatList
+      horizontal
+      data={liveProducts}
+      keyExtractor={(item) => String(item.id)}
+      showsHorizontalScrollIndicator={false}
+      renderItem={({ item }) => {
+        const selected =
+          String(product?.id) === String(item.id);
+
+        return (
+          <TouchableOpacity
+            onPress={() => setProduct(item)}
+            activeOpacity={0.85}
+            style={{
+              width: 125,
+              marginRight: 8,
+              padding: 8,
+              borderRadius: 13,
+              backgroundColor: "rgba(7,17,31,0.92)",
+              borderWidth: selected ? 2 : 1,
+              borderColor: selected
+                ? GOLD
+                : "rgba(255,255,255,0.35)",
+            }}
+          >
+            {item.image_url ? (
+              <Image
+                source={{ uri: item.image_url }}
+                style={{
+                  width: "100%",
+                  height: 65,
+                  borderRadius: 8,
+                }}
+                resizeMode="cover"
+              />
+            ) : (
+              <Text style={{ fontSize: 25 }}>📦</Text>
+            )}
+
+            <Text
+              numberOfLines={1}
+              style={{
+                color: WHITE,
+                fontSize: 11,
+                fontWeight: "800",
+                marginTop: 5,
+              }}
+            >
+              {item.title}
+            </Text>
+
+            <Text
+              style={{
+                color: GOLD,
+                fontSize: 11,
+                fontWeight: "900",
+                marginTop: 3,
+              }}
+            >
+              {formatPrice(getEffectivePrice(item))}
+            </Text>
+          </TouchableOpacity>
+        );
+      }}
+    />
+  </View>
+)}
 
           {/* Expanded buy button */}
 
@@ -1400,7 +1482,85 @@ export default function WatchVideoScreen() {
               </Text>
             </TouchableOpacity>
           )}
+          {/* =========================================
+    🎤 EXPANDED SPEAKER CONTROLS
+========================================= */}
 
+{viewer?.canPublish !== true &&
+  live.status === "live" &&
+  live.is_active === true && (
+    <TouchableOpacity
+      onPress={requestToSpeak}
+      disabled={
+        speakerBusy ||
+        speakerStatus === "pending"
+      }
+      activeOpacity={0.85}
+      style={{
+        position: "absolute",
+        left: 12,
+        bottom: 205,
+        zIndex: 30,
+        backgroundColor:
+          speakerStatus === "pending"
+            ? "#475569"
+            : GOLD,
+        paddingHorizontal: 15,
+        paddingVertical: 12,
+        borderRadius: 13,
+        borderWidth: 1,
+        borderColor: WHITE,
+      }}
+    >
+      <Text
+        style={{
+          color:
+            speakerStatus === "pending"
+              ? WHITE
+              : NAVY,
+          fontSize: 11,
+          fontWeight: "900",
+        }}
+      >
+        {speakerBusy
+          ? "PLEASE WAIT..."
+          : speakerStatus === "pending"
+            ? "REQUEST PENDING"
+            : "🎤 REQUEST TO SPEAK"}
+      </Text>
+    </TouchableOpacity>
+  )}
+
+{viewer?.canPublish === true && (
+  <TouchableOpacity
+    onPress={toggleCamera}
+    activeOpacity={0.85}
+    style={{
+      position: "absolute",
+      left: 12,
+      bottom: 205,
+      zIndex: 30,
+      backgroundColor: cameraEnabled
+        ? "#DC2626"
+        : GOLD,
+      paddingHorizontal: 15,
+      paddingVertical: 12,
+      borderRadius: 13,
+    }}
+  >
+    <Text
+      style={{
+        color: cameraEnabled ? WHITE : NAVY,
+        fontSize: 11,
+        fontWeight: "900",
+      }}
+    >
+      {cameraEnabled
+        ? "📷 TURN CAMERA OFF"
+        : "📷 TURN CAMERA ON"}
+    </Text>
+  </TouchableOpacity>
+)}
           {renderLiveComments()}
         </View>
       ) : (
@@ -1670,11 +1830,11 @@ export default function WatchVideoScreen() {
               </Text>
             </TouchableOpacity>
 
-            {/* Comments stay visible over video */}
-
-            {renderLiveComments()}
+            
           </View>
+         {/* COMMENTS BELOW VIDEO — DO NOT COVER SELLER */}
 
+{renderLiveComments()}
           {/* ==================================================
               🛍️ LIVE PRODUCT SELECTION
           ================================================== */}
