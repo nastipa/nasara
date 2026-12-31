@@ -1,12 +1,9 @@
-// ==================================================
-// 📦 IMPORTS
-// ==================================================
 
-import * as Linking from "expo-linking";
-import { useLocalSearchParams, useRouter } from "expo-router";
+  import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
+
 import {
   ActivityIndicator,
   Alert,
@@ -14,13 +11,13 @@ import {
   FlatList,
   Image,
   Platform,
+  ScrollView,
+  StatusBar,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
-
-import { WebView } from "react-native-webview";
 
 import LiveKitViewer from "../../components/LiveKitViewer";
 import { fetchLiveKitToken } from "../../lib/livekit";
@@ -33,6 +30,12 @@ import { supabase } from "../../lib/supabase";
 const LIVEKIT_SERVER =
   "https://livekit-server-c0z9.onrender.com";
 
+const NAVY = "#07111F";
+const NAVY_LIGHT = "#102238";
+const GOLD = "#E8B84A";
+const WHITE = "#FFFFFF";
+const MUTED = "#94A3B8";
+
 // ==================================================
 // 🎥 WATCH VIDEO SCREEN
 // ==================================================
@@ -42,14 +45,18 @@ export default function WatchVideoScreen() {
   const router = useRouter();
 
   const [live, setLive] = useState<any>(null);
-const [product, setProduct] = useState<any>(null);
-const [liveProducts, setLiveProducts] = useState<any[]>([]);
-const [pinnedProductId, setPinnedProductId] = useState<string | null>(null);
-const [loading, setLoading] = useState(true);
+  const [product, setProduct] = useState<any>(null);
+  const [liveProducts, setLiveProducts] = useState<any[]>([]);
+  const [pinnedProductId, setPinnedProductId] =
+    useState<string | null>(null);
+
+  const [loading, setLoading] = useState(true);
   const [viewer, setViewer] = useState<any>(null);
   const [viewerError, setViewerError] = useState("");
   const [viewerCount, setViewerCount] = useState(0);
-const [cartCount, setCartCount] = useState(0);
+  const [cartCount, setCartCount] = useState(0);
+
+  const [expandedVideo, setExpandedVideo] = useState(false);
 
   // ==================================================
   // 🎤 GUEST SPEAKER STATES
@@ -64,10 +71,7 @@ const [cartCount, setCartCount] = useState(0);
 
   const speakerCheckingRef = useRef(false);
 
-  // Host mute state received from backend.
   const [hostMuted, setHostMuted] = useState(false);
-
-  // Approved speakers start with microphone only.
   const [cameraEnabled, setCameraEnabled] = useState(false);
 
   // ==================================================
@@ -79,51 +83,146 @@ const [cartCount, setCartCount] = useState(0);
   const [lastSent, setLastSent] = useState(0);
 
   const screenWidth = Dimensions.get("window").width;
-  const [expandedVideo, setExpandedVideo] = useState(false);
 
   // ==================================================
-// 🛒 LOAD NASARA CART COUNT
-// ==================================================
+  // 💬 NASARA MESSAGE HELPER
+  // ==================================================
 
-const loadCartCount = async () => {
-  try {
-    const stored = await AsyncStorage.getItem(
-      "NASARA_MARKETPLACE_CART"
+  const showMessage = (title: string, message?: string) => {
+    if (Platform.OS === "web") {
+      window.alert(message ? `${title}\n\n${message}` : title);
+    } else {
+      Alert.alert(title, message || "");
+    }
+  };
+
+  // ==================================================
+  // 🛒 LOAD NASARA CART COUNT
+  // ==================================================
+
+  const loadCartCount = async () => {
+    try {
+      const stored = await AsyncStorage.getItem(
+        "NASARA_MARKETPLACE_CART"
+      );
+
+      const cart = stored ? JSON.parse(stored) : [];
+
+      const quantity = Array.isArray(cart)
+        ? cart.reduce(
+            (total: number, item: any) =>
+              total + Number(item.quantity || 1),
+            0
+          )
+        : 0;
+
+      setCartCount(quantity);
+    } catch (error) {
+      console.log("Cart count error:", error);
+    }
+  };
+
+  useEffect(() => {
+    void loadCartCount();
+  }, []);
+
+  // ==================================================
+  // 🛍️ LOAD ALL LIVE SHOPPING PRODUCTS
+  // ==================================================
+
+  const loadProducts = async (
+    productIds: (string | number)[],
+    activePinnedId?: string | number | null,
+    fallbackProductId?: string | number | null
+  ) => {
+    const ids = Array.from(
+      new Set(
+        (productIds || [])
+          .filter(
+            (value) => value !== null && value !== undefined
+          )
+          .map((value) => String(value))
+      )
     );
 
-    const cart = stored ? JSON.parse(stored) : [];
+    // Support older streams that only have product_id.
+    if (ids.length === 0 && fallbackProductId != null) {
+      ids.push(String(fallbackProductId));
+    }
 
-    const quantity = Array.isArray(cart)
-      ? cart.reduce(
-          (total: number, item: any) =>
-            total + Number(item.quantity || 1),
-          0
+    if (ids.length === 0) {
+      setLiveProducts([]);
+      setProduct(null);
+      setPinnedProductId(null);
+      return;
+    }
+
+    const { data, error } = await (supabase as any)
+      .from("items_live")
+      .select(`
+        id,
+        title,
+        price,
+        image_url,
+        image_urls,
+        description,
+        stock,
+        category,
+        status,
+        deleted_at,
+        user_id,
+        seller_phone,
+        phone,
+        location,
+        is_deal,
+        deal_price,
+        deal_start,
+        deal_end,
+        discount_enabled,
+        discount_price,
+        discount_expires_at
+      `)
+      .in("id", ids)
+      .eq("status", "active")
+      .is("deleted_at", null);
+
+    if (error) {
+      console.log("Live products load error:", error.message);
+      return;
+    }
+
+    const loadedProducts = data ?? [];
+
+    // Preserve the order in which the host selected products.
+    const orderedProducts = ids
+      .map((productId) =>
+        loadedProducts.find(
+          (item: any) => String(item.id) === productId
         )
-      : 0;
+      )
+      .filter(Boolean);
 
-    setCartCount(quantity);
-  } catch (error) {
-    console.log("Cart count error:", error);
-  }
-};
+    setLiveProducts(orderedProducts);
 
-useEffect(() => {
-  void loadCartCount();
-}, []);
+    const requestedPinnedId =
+      activePinnedId != null
+        ? String(activePinnedId)
+        : ids[0];
 
-  // ==================================================
-// 💬 NASARA MESSAGE HELPER
-// ==================================================
+    const activeProduct =
+      orderedProducts.find(
+        (item: any) =>
+          String(item.id) === requestedPinnedId
+      ) ||
+      orderedProducts[0] ||
+      null;
 
-const showMessage = (title: string, message?: string) => {
-  if (Platform.OS === "web") {
-    window.alert(
-      message ? `${title}\n\n${message}` : title
+    setPinnedProductId(
+      activeProduct ? String(activeProduct.id) : null
     );
-  } else {
-    Alert.alert(title, message || "");
-  }
-};
+
+    setProduct(activeProduct);
+  };
 
   // ==================================================
   // 🟡 LOAD LIVE STREAM
@@ -139,7 +238,7 @@ const showMessage = (title: string, message?: string) => {
       const { data, error } = await (supabase as any)
         .from("live_streams")
         .select("*")
-        .eq("id", id)
+        .eq("id", String(id))
         .maybeSingle();
 
       if (error) throw error;
@@ -149,22 +248,19 @@ const showMessage = (title: string, message?: string) => {
         return;
       }
 
-    setLive(data);
+      setLive(data);
 
-const savedProductIds = Array.isArray(data.product_ids)
-  ? data.product_ids
-  : [];
+      const savedProductIds = Array.isArray(data.product_ids)
+        ? data.product_ids
+        : [];
 
-await loadProducts(
-  savedProductIds,
-  data.pinned_product_id ?? null,
-  data.product_id ?? null
-);
+      await loadProducts(
+        savedProductIds,
+        data.pinned_product_id ?? null,
+        data.product_id ?? null
+      );
 
-      // ==================================================
-      // 🎥 CONNECT TO LIVEKIT
-      // ==================================================
-
+      // Connect to LiveKit only for an active live stream.
       if (
         data.status === "live" &&
         data.is_active === true
@@ -177,14 +273,12 @@ await loadProducts(
           );
 
           setViewer(tokenData);
-
           setHostMuted(tokenData.hostMuted === true);
 
-          if (tokenData.role === "speaker") {
-            setSpeakerStatus("approved");
-          } else if (
-            tokenData.canPublish === true &&
-            tokenData.role !== "host"
+          if (
+            tokenData.role === "speaker" ||
+            (tokenData.canPublish === true &&
+              tokenData.role !== "host")
           ) {
             setSpeakerStatus("approved");
           }
@@ -210,258 +304,176 @@ await loadProducts(
     }
   };
 
- // ==================================================
-// 🛍️ LOAD ALL LIVE SHOPPING PRODUCTS
-// ==================================================
+  // ==================================================
+  // 🛍️ SELECT A LIVE PRODUCT
+  // ==================================================
 
-const loadProducts = async (
-  productIds: (string | number)[],
-  activePinnedId?: string | number | null,
-  fallbackProductId?: string | number | null
-) => {
-  const ids = Array.from(
-    new Set(
-      (productIds || [])
-        .filter((value) => value !== null && value !== undefined)
-        .map((value) => String(value))
-    )
-  );
+  const updatePinnedProduct = (
+    nextPinnedId: string | number | null,
+    products: any[] = liveProducts
+  ) => {
+    if (nextPinnedId == null) return;
 
-  // Support older streams that only have product_id.
-  if (ids.length === 0 && fallbackProductId != null) {
-    ids.push(String(fallbackProductId));
-  }
-
-  if (ids.length === 0) {
-    setLiveProducts([]);
-    setProduct(null);
-    setPinnedProductId(null);
-    return;
-  }
-
-  const { data, error } = await (supabase as any)
-    .from("items_live")
-    .select(`
-      id,
-      title,
-      price,
-      image_url,
-      image_urls,
-      description,
-      stock,
-      category,
-      status,
-      deleted_at,
-      user_id,
-      seller_phone,
-      phone,
-      location,
-      is_deal,
-      deal_price,
-      deal_start,
-      deal_end,
-      discount_enabled,
-      discount_price,
-      discount_expires_at
-    `)
-    .in("id", ids)
-    .eq("status", "active")
-    .is("deleted_at", null);
-
-  if (error) {
-    console.log("Live products load error:", error.message);
-    return;
-  }
-
-  const loadedProducts = data ?? [];
-
-  // Preserve the order in which the host selected the products.
-  const orderedProducts = ids
-    .map((id) =>
-      loadedProducts.find(
-        (item: any) => String(item.id) === id
-      )
-    )
-    .filter(Boolean);
-
-  setLiveProducts(orderedProducts);
-
-  const requestedPinnedId =
-    activePinnedId != null
-      ? String(activePinnedId)
-      : ids[0];
-
-  const activeProduct =
-    orderedProducts.find(
+    const nextProduct = products.find(
       (item: any) =>
-        String(item.id) === requestedPinnedId
-    ) || orderedProducts[0] || null;
+        String(item.id) === String(nextPinnedId)
+    );
 
-  setPinnedProductId(
-    activeProduct ? String(activeProduct.id) : null
-  );
+    if (!nextProduct) return;
 
-  setProduct(activeProduct);
-};
-
-// ==================================================
-// 🛍️ SELECT THE PRODUCT PINNED BY THE HOST
-// ==================================================
-
-const updatePinnedProduct = (
-  nextPinnedId: string | number | null,
-  products: any[] = liveProducts
-) => {
-  if (nextPinnedId == null) return;
-
-  const nextProduct = products.find(
-    (item: any) =>
-      String(item.id) === String(nextPinnedId)
-  );
-
-  if (!nextProduct) return;
-
-  setPinnedProductId(String(nextProduct.id));
-  setProduct(nextProduct);
-};
-
-// ==================================================
-// 💰 EFFECTIVE LIVE SHOPPING PRICE
-// Friday Deal > Seller Discount > Regular Price
-// ==================================================
-
-const getEffectivePrice = (item: any) => {
-  const now = Date.now();
-
-  const regularPrice = Number(item?.price ?? 0);
-
-  const dealStarted =
-    !item?.deal_start ||
-    new Date(item.deal_start).getTime() <= now;
-
-  const dealNotExpired =
-    !item?.deal_end ||
-    new Date(item.deal_end).getTime() >= now;
-
-  if (
-    item?.is_deal === true &&
-    item?.deal_price != null &&
-    dealStarted &&
-    dealNotExpired
-  ) {
-    return Number(item.deal_price);
-  }
-
-  const discountNotExpired =
-    !item?.discount_expires_at ||
-    new Date(item.discount_expires_at).getTime() >= now;
-
-  if (
-    item?.discount_enabled === true &&
-    item?.discount_price != null &&
-    discountNotExpired
-  ) {
-    return Number(item.discount_price);
-  }
-
-  return regularPrice;
-};
-// ==================================================
-// 🛒 LIVE SHOPPING — ADD PRODUCT TO NASARA CART
-// ==================================================
-
-const addToCart = async () => {
-  if (!product) {
-    showMessage("Product unavailable", "This product is not available.");
-    return;
-  }
-
-  if (!product.user_id) {
-    showMessage("Unable to add product", "Seller information is missing.");
-    return;
-  }
-
-  try {
-    const finalPrice = getEffectivePrice(product);
-
-   // Must match the Browse and Cart screens.
-const CART_STORAGE_KEY = "NASARA_MARKETPLACE_CART";
-
-// Read the correct cart first.
-// Also check the old Live Shopping key so existing entries
-// are not abandoned during this correction.
-const storedCart =
-  await AsyncStorage.getItem(CART_STORAGE_KEY);
-
-const legacyCart =
-  storedCart === null
-    ? await AsyncStorage.getItem("@nasara_shopping_cart")
-    : null;
-
-const cartSource = storedCart ?? legacyCart;
-
-let cart = cartSource ? JSON.parse(cartSource) : [];
-
-if (!Array.isArray(cart)) {
-  cart = [];
-}
-
-const productId = String(product.id);
-const sellerId = String(product.user_id);
-
-const existingIndex = cart.findIndex(
-  (item: any) => String(item.id) === productId
-);
-
-if (existingIndex >= 0) {
-  cart[existingIndex] = {
-    ...cart[existingIndex],
-    id: productId,
-    seller_id: sellerId,
-    price: finalPrice,
-    quantity:
-      Number(cart[existingIndex].quantity || 1) + 1,
+    setPinnedProductId(String(nextProduct.id));
+    setProduct(nextProduct);
   };
-} else {
-  cart.push({
-    id: productId,
-    title: product.title,
-    price: finalPrice,
-    quantity: 1,
-    image_url: product.image_url || null,
-    seller_id: sellerId,
-    seller_phone:
-      product.seller_phone || product.phone || null,
-    category: product.category || null,
-    location: product.location || null,
-  });
-}
 
-await AsyncStorage.setItem(
-  CART_STORAGE_KEY,
-  JSON.stringify(cart)
-);
-const totalQuantity = cart.reduce(
-  (total: number, item: any) =>
-    total + Number(item.quantity || 1),
-  0
-);
+  // ==================================================
+  // 💰 EFFECTIVE LIVE SHOPPING PRICE
+  // Friday Deal > Seller Discount > Regular Price
+  // ==================================================
 
-setCartCount(totalQuantity);
-    showMessage(
-      "Added to Cart",
-      `${product.title} has been added to your shopping cart.`
-    );
+  const getEffectivePrice = (item: any) => {
+    const now = Date.now();
+    const regularPrice = Number(item?.price ?? 0);
 
-  } catch (error: any) {
-    console.error("Live Shopping cart error:", error);
+    const dealStarted =
+      !item?.deal_start ||
+      new Date(item.deal_start).getTime() <= now;
 
-    showMessage(
-      "Cart Error",
-      error?.message || "Could not add this product to your cart."
-    );
-  }
-};
+    const dealNotExpired =
+      !item?.deal_end ||
+      new Date(item.deal_end).getTime() >= now;
+
+    if (
+      item?.is_deal === true &&
+      item?.deal_price != null &&
+      dealStarted &&
+      dealNotExpired
+    ) {
+      return Number(item.deal_price);
+    }
+
+    const discountNotExpired =
+      !item?.discount_expires_at ||
+      new Date(item.discount_expires_at).getTime() >= now;
+
+    if (
+      item?.discount_enabled === true &&
+      item?.discount_price != null &&
+      discountNotExpired
+    ) {
+      return Number(item.discount_price);
+    }
+
+    return regularPrice;
+  };
+
+  // ==================================================
+  // 🛒 ADD PRODUCT TO NASARA CART
+  // ==================================================
+
+  const addToCart = async () => {
+    if (!product) {
+      showMessage(
+        "Product unavailable",
+        "This product is not available."
+      );
+      return;
+    }
+
+    if (!product.user_id) {
+      showMessage(
+        "Unable to add product",
+        "Seller information is missing."
+      );
+      return;
+    }
+
+    try {
+      const finalPrice = getEffectivePrice(product);
+      const CART_STORAGE_KEY = "NASARA_MARKETPLACE_CART";
+
+      const storedCart = await AsyncStorage.getItem(
+        CART_STORAGE_KEY
+      );
+
+      const legacyCart =
+        storedCart === null
+          ? await AsyncStorage.getItem(
+              "@nasara_shopping_cart"
+            )
+          : null;
+
+      const cartSource = storedCart ?? legacyCart;
+
+      let cart = cartSource
+        ? JSON.parse(cartSource)
+        : [];
+
+      if (!Array.isArray(cart)) {
+        cart = [];
+      }
+
+      const productId = String(product.id);
+      const sellerId = String(product.user_id);
+
+      const existingIndex = cart.findIndex(
+        (item: any) =>
+          String(item.id) === productId
+      );
+
+      if (existingIndex >= 0) {
+        cart[existingIndex] = {
+          ...cart[existingIndex],
+          id: productId,
+          seller_id: sellerId,
+          price: finalPrice,
+          quantity:
+            Number(cart[existingIndex].quantity || 1) + 1,
+        };
+      } else {
+        cart.push({
+          id: productId,
+          title: product.title,
+          price: finalPrice,
+          quantity: 1,
+          image_url: product.image_url || null,
+          seller_id: sellerId,
+          seller_phone:
+            product.seller_phone ||
+            product.phone ||
+            null,
+          category: product.category || null,
+          location: product.location || null,
+        });
+      }
+
+      await AsyncStorage.setItem(
+        CART_STORAGE_KEY,
+        JSON.stringify(cart)
+      );
+
+      const totalQuantity = cart.reduce(
+        (total: number, item: any) =>
+          total + Number(item.quantity || 1),
+        0
+      );
+
+      setCartCount(totalQuantity);
+
+      showMessage(
+        "Added to Cart",
+        `${product.title} has been added to your shopping cart.`
+      );
+    } catch (error: any) {
+      console.error("Live Shopping cart error:", error);
+
+      showMessage(
+        "Cart Error",
+        error?.message ||
+          "Could not add this product to your cart."
+      );
+    }
+  };
+
   // ==================================================
   // 💬 LOAD LIVE CHAT
   // ==================================================
@@ -485,7 +497,7 @@ setCartCount(totalQuantity);
   };
 
   // ==================================================
-  // 🔄 LIVE CHAT REALTIME + INITIAL LOAD
+  // 🔄 INITIAL LOAD + LIVE CHAT REALTIME
   // ==================================================
 
   useEffect(() => {
@@ -499,12 +511,15 @@ setCartCount(totalQuantity);
     setViewerError("");
     setHostMuted(false);
     setExpandedVideo(false);
+
     speakerCheckingRef.current = false;
+
     setLiveProducts([]);
-setProduct(null);
-setPinnedProductId(null);
-    loadLive();
-    loadMessages();
+    setProduct(null);
+    setPinnedProductId(null);
+
+    void loadLive();
+    void loadMessages();
 
     const channel = supabase
       .channel("live-chat-" + String(id))
@@ -539,59 +554,58 @@ setPinnedProductId(null);
     };
   }, [id]);
 
+  // ==================================================
+  // 🛍️ LIVE PRODUCT REALTIME
+  // ==================================================
 
- // ==================================================
-// 🛍️ LIVE SHOPPING PRODUCT REALTIME
-// ==================================================
+  useEffect(() => {
+    if (!id) return;
 
-useEffect(() => {
-  if (!id) return;
+    const channel = supabase
+      .channel("live-shopping-" + String(id))
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "live_streams",
+          filter: `id=eq.${String(id)}`,
+        },
+        async (payload: any) => {
+          const updatedStream = payload.new;
 
-  const channel = supabase
-    .channel("live-shopping-" + String(id))
-    .on(
-      "postgres_changes",
-      {
-        event: "UPDATE",
-        schema: "public",
-        table: "live_streams",
-        filter: `id=eq.${String(id)}`,
-      },
-      async (payload: any) => {
-        const updatedStream = payload.new;
+          setLive((previous: any) => ({
+            ...previous,
+            ...updatedStream,
+          }));
 
-        setLive((previous: any) => ({
-          ...previous,
-          ...updatedStream,
-        }));
+          const updatedProductIds = Array.isArray(
+            updatedStream.product_ids
+          )
+            ? updatedStream.product_ids
+            : [];
 
-        const updatedProductIds = Array.isArray(
-          updatedStream.product_ids
-        )
-          ? updatedStream.product_ids
-          : [];
-
-        await loadProducts(
-          updatedProductIds,
-          updatedStream.pinned_product_id ?? null,
-          updatedStream.product_id ?? null
+          await loadProducts(
+            updatedProductIds,
+            updatedStream.pinned_product_id ?? null,
+            updatedStream.product_id ?? null
+          );
+        }
+      )
+      .subscribe((status) => {
+        console.log(
+          "Live shopping subscription:",
+          status
         );
-      }
-    )
-    .subscribe((status) => {
-      console.log(
-        "Live shopping subscription:",
-        status
-      );
-    });
+      });
 
-  return () => {
-    supabase.removeChannel(channel);
-  };
-}, [id]);
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [id]);
 
   // ==================================================
-  // 💬 SEND LIVE CHAT MESSAGE — VIEWER
+  // 💬 SEND LIVE CHAT MESSAGE
   // ==================================================
 
   const sendMessage = async () => {
@@ -607,7 +621,9 @@ useEffect(() => {
       } = await supabase.auth.getUser();
 
       if (userError || !user) {
-        throw new Error("Please log in to send a message.");
+        throw new Error(
+          "Please log in to send a message."
+        );
       }
 
       const textValue = chatText.trim();
@@ -624,9 +640,7 @@ useEffect(() => {
         .select("*")
         .single();
 
-      if (error) {
-        throw error;
-      }
+      if (error) throw error;
 
       setLastSent(now);
       setChatText("");
@@ -634,7 +648,8 @@ useEffect(() => {
       setMessages((previous) => {
         if (
           previous.some(
-            (message) => message.id === insertedMessage.id
+            (message) =>
+              message.id === insertedMessage.id
           )
         ) {
           return previous;
@@ -645,18 +660,10 @@ useEffect(() => {
     } catch (error: any) {
       console.error("Viewer chat error:", error);
 
-      if (Platform.OS === "web") {
-        window.alert(
-          error?.message || "Could not send your message."
-        );
-      } else {
-        const { Alert } = require("react-native");
-
-        Alert.alert(
-          "Message failed",
-          error?.message || "Could not send your message."
-        );
-      }
+      showMessage(
+        "Message failed",
+        error?.message || "Could not send your message."
+      );
     }
   };
 
@@ -677,7 +684,9 @@ useEffect(() => {
       } = await supabase.auth.getSession();
 
       if (sessionError || !session?.access_token) {
-        throw new Error("Please log in to request to speak.");
+        throw new Error(
+          "Please log in to request to speak."
+        );
       }
 
       const response = await fetch(
@@ -711,7 +720,9 @@ useEffect(() => {
           "You are approved! Preparing your microphone..."
         );
 
-        const newToken = await fetchLiveKitToken(String(id));
+        const newToken = await fetchLiveKitToken(
+          String(id)
+        );
 
         setViewer(newToken);
         setHostMuted(newToken.hostMuted === true);
@@ -777,7 +788,9 @@ useEffect(() => {
 
       if (!response.ok) {
         if (response.status === 404) {
-          setSpeakerMessage("This live stream has ended.");
+          setSpeakerMessage(
+            "This live stream has ended."
+          );
         }
 
         return;
@@ -786,21 +799,12 @@ useEffect(() => {
       const request = result.request;
       const status = request?.status;
 
-      // ==================================================
-      // 🚫 NO SPEAKER REQUEST
-      // ==================================================
-
       if (!request) {
         setSpeakerStatus((previous) =>
           previous === "pending" ? "none" : previous
         );
-
         return;
       }
-
-      // ==================================================
-      // ⏳ PENDING
-      // ==================================================
 
       if (status === "pending") {
         setSpeakerStatus("pending");
@@ -809,13 +813,8 @@ useEffect(() => {
         setSpeakerMessage(
           "Waiting for the host to approve your request."
         );
-
         return;
       }
-
-      // ==================================================
-      // ❌ REJECTED / REMOVED
-      // ==================================================
 
       if (status === "rejected") {
         setSpeakerStatus("rejected");
@@ -826,8 +825,6 @@ useEffect(() => {
           "Your speaker permission has been revoked. You can still watch the live stream and request to speak again."
         );
 
-        // If this user was previously an approved speaker,
-        // replace their publishing token with a viewer token.
         if (viewer?.canPublish === true) {
           const viewerToken = await fetchLiveKitToken(
             String(id)
@@ -846,10 +843,6 @@ useEffect(() => {
         return;
       }
 
-      // ==================================================
-      // 🎤 APPROVED
-      // ==================================================
-
       if (status === "approved") {
         setSpeakerStatus("approved");
 
@@ -859,18 +852,14 @@ useEffect(() => {
         setHostMuted(currentHostMuted);
 
         if (viewer?.canPublish === true) {
-          // Existing approved speaker.
-          // Update mute state without reconnecting LiveKit.
           setSpeakerMessage(
             currentHostMuted
               ? "The host has muted your microphone. You can still watch the broadcast."
               : "You are approved to speak. Your microphone is ready."
           );
-
           return;
         }
 
-        // Newly approved speaker needs a publishing token.
         setSpeakerMessage(
           "The host approved you! Preparing your microphone..."
         );
@@ -881,13 +870,17 @@ useEffect(() => {
 
         if (newToken.canPublish === true) {
           setViewer(newToken);
+
           setHostMuted(
-            newToken.hostMuted === true || currentHostMuted
+            newToken.hostMuted === true ||
+              currentHostMuted
           );
+
           setCameraEnabled(false);
 
           setSpeakerMessage(
-            newToken.hostMuted === true || currentHostMuted
+            newToken.hostMuted === true ||
+              currentHostMuted
               ? "You are approved, but the host has muted your microphone."
               : "You are now approved to speak. Your camera is off."
           );
@@ -920,10 +913,8 @@ useEffect(() => {
       return;
     }
 
-    // Check immediately.
     void checkSpeakerStatus();
 
-    // Keep checking even after speaker approval.
     const interval = setInterval(() => {
       void checkSpeakerStatus();
     }, 5000);
@@ -942,27 +933,6 @@ useEffect(() => {
   };
 
   // ==================================================
-  // 📺 YOUTUBE FALLBACK
-  // ==================================================
-
-  const getVideoId = (url: string) => {
-    if (!url) return null;
-
-    const regExp =
-      /(?:youtube\.com\/(?:watch\?v=|live\/|shorts\/)|youtu\.be\/)([^&?/]+)/;
-
-    const match = url.match(regExp);
-
-    return match ? match[1] : null;
-  };
-
-  const videoId = getVideoId(live?.youtube_url);
-
-  const embedUrl = videoId
-    ? `https://www.youtube.com/embed/${videoId}?playsinline=1&rel=0&modestbranding=1&autoplay=0&enablejsapi=1`
-    : null;
-
-  // ==================================================
   // ⏳ LOADING SCREEN
   // ==================================================
 
@@ -971,12 +941,52 @@ useEffect(() => {
       <View
         style={{
           flex: 1,
+          backgroundColor: NAVY,
           justifyContent: "center",
           alignItems: "center",
+          padding: 24,
         }}
       >
-        <ActivityIndicator size="large" />
-        <Text>Connecting to Live Stream...</Text>
+        <StatusBar barStyle="light-content" />
+
+        <View
+          style={{
+            width: 76,
+            height: 76,
+            borderRadius: 24,
+            backgroundColor: NAVY_LIGHT,
+            borderWidth: 1,
+            borderColor: GOLD,
+            justifyContent: "center",
+            alignItems: "center",
+            marginBottom: 20,
+          }}
+        >
+          <Text style={{ fontSize: 34 }}>📡</Text>
+        </View>
+
+        <ActivityIndicator size="large" color={GOLD} />
+
+        <Text
+          style={{
+            color: WHITE,
+            fontSize: 16,
+            fontWeight: "900",
+            marginTop: 16,
+          }}
+        >
+          Connecting to Nasara Live
+        </Text>
+
+        <Text
+          style={{
+            color: MUTED,
+            fontSize: 12,
+            marginTop: 6,
+          }}
+        >
+          Please wait while we connect you.
+        </Text>
       </View>
     );
   }
@@ -990,23 +1000,55 @@ useEffect(() => {
       <View
         style={{
           flex: 1,
+          backgroundColor: NAVY,
           justifyContent: "center",
           alignItems: "center",
+          padding: 24,
         }}
       >
-        <Text>No Live Video Found ❌</Text>
+        <StatusBar barStyle="light-content" />
+
+        <Text style={{ fontSize: 54 }}>📺</Text>
+
+        <Text
+          style={{
+            color: WHITE,
+            fontSize: 20,
+            fontWeight: "900",
+            marginTop: 16,
+          }}
+        >
+          Live Video Not Found
+        </Text>
+
+        <Text
+          style={{
+            color: MUTED,
+            textAlign: "center",
+            marginTop: 8,
+          }}
+        >
+          This live stream may have ended or is no longer available.
+        </Text>
 
         <TouchableOpacity
           onPress={() => router.replace("/browse")}
+          activeOpacity={0.85}
           style={{
-            marginTop: 20,
-            padding: 12,
-            backgroundColor: "#000",
-            borderRadius: 10,
+            marginTop: 24,
+            paddingHorizontal: 26,
+            paddingVertical: 14,
+            backgroundColor: GOLD,
+            borderRadius: 14,
           }}
         >
-          <Text style={{ color: "white" }}>
-            Back to Home
+          <Text
+            style={{
+              color: NAVY,
+              fontWeight: "900",
+            }}
+          >
+            BACK TO NASARA
           </Text>
         </TouchableOpacity>
       </View>
@@ -1017,790 +1059,1163 @@ useEffect(() => {
   // 🎥 MAIN WATCH SCREEN
   // ==================================================
 
-  return (
+  const effectivePrice = product
+    ? getEffectivePrice(product)
+    : 0;
+
+  const formatPrice = (value: number) =>
+    `GH₵ ${Number(value || 0).toFixed(2)}`;
+
+  const renderLiveComments = () => (
     <View
       style={{
-        flex: 1,
-        padding: 12,
-        backgroundColor: "white",
+        position: "absolute",
+        left: 10,
+        right: 10,
+        bottom: 10,
+        padding: 10,
+        borderRadius: 16,
+        backgroundColor: "rgba(7,17,31,0.88)",
+        borderWidth: 1,
+        borderColor: "rgba(232,184,74,0.35)",
       }}
     >
-      {/* 🔴 STREAM TITLE */}
-
-      <View
-  style={{
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 10,
-    gap: 8,
-  }}
->
-  <Text
-    numberOfLines={1}
-    style={{
-      flex: 1,
-      fontSize: 19,
-      fontWeight: "900",
-      color: "#07111F",
-    }}
-  >
-    🔴 {live.title}
-  </Text>
-
-  <View
-    style={{
-      backgroundColor: "#FEE2E2",
-      paddingHorizontal: 10,
-      paddingVertical: 7,
-      borderRadius: 18,
-    }}
-  >
-    <Text style={{ color: "#991B1B", fontWeight: "900" }}>
-      👁️ {viewerCount}
-    </Text>
-  </View>
-
-  <TouchableOpacity
-    onPress={() => router.push("/cart" as any)}
-    style={{
-      backgroundColor: "#E8B84A",
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-      borderRadius: 18,
-    }}
-  >
-    <Text style={{ color: "#07111F", fontWeight: "900" }}>
-      🛒 {cartCount}
-    </Text>
-  </TouchableOpacity>
-</View>
-
-      {/* ==================================================
-          🎥 VIDEO PLAYER
-      ================================================== */}
-
       <View
         style={{
-          height: expandedVideo
-            ? Dimensions.get("window").height * 0.78
-            : screenWidth * 0.56,
-          width: "100%",
-          borderRadius: 12,
-          overflow: "hidden",
-          backgroundColor: "black",
-          position: "relative",
-        }}
-      >
-        {viewer ? (
-          <LiveKitViewer
-            key={`${viewer.token}`}
-            serverUrl={viewer.url}
-            token={viewer.token}
-            canPublish={viewer.canPublish === true}
-            cameraEnabled={cameraEnabled}
-            hostMuted={hostMuted}
-            onParticipantCountChange={setViewerCount}
-          />
-        ) : embedUrl ? (
-          Platform.OS === "web" ? (
-            <iframe
-              width="100%"
-              height="100%"
-              src={embedUrl}
-              title="Live Stream"
-              frameBorder="0"
-              allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-              allowFullScreen
-              style={{ border: "none" }}
-            />
-          ) : (
-            <WebView
-              source={{ uri: embedUrl }}
-              style={{ flex: 1 }}
-              javaScriptEnabled
-              domStorageEnabled
-              allowsFullscreenVideo
-              allowsInlineMediaPlayback
-              mediaPlaybackRequiresUserAction={false}
-              originWhitelist={["*"]}
-              setSupportMultipleWindows={false}
-            />
-          )
-        ) : (
-          <View
-            style={{
-              flex: 1,
-              justifyContent: "center",
-              alignItems: "center",
-              padding: 15,
-            }}
-          >
-            <Text
-              style={{
-                color: "white",
-                textAlign: "center",
-                fontSize: 15,
-              }}
-            >
-              {viewerError || "Stream not available"}
-            </Text>
-          </View>
-        )}
-
-      {/* ==================================================
-    🛍️ LIVE PRODUCT PINS OVER VIDEO
-================================================== */}
-
-{liveProducts.length > 0 && (
-  <View
-    style={{
-      position: "absolute",
-      top: 8,
-      left: 8,
-      right: 8,
-      zIndex: 15,
-    }}
-  >
-    <FlatList
-      horizontal
-      data={liveProducts}
-      keyExtractor={(item) => String(item.id)}
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={{
-        paddingRight: 8,
-      }}
-      renderItem={({ item }) => {
-        const isPinned =
-          String(item.id) === String(pinnedProductId);
-
-        const isSelected =
-          String(item.id) === String(product?.id);
-
-        return (
-          <TouchableOpacity
-            onPress={() => setProduct(item)}
-            activeOpacity={0.85}
-            style={{
-              width: 125,
-              marginRight: 8,
-              padding: 7,
-              borderRadius: 11,
-              backgroundColor: "rgba(7,17,31,0.94)",
-              borderWidth: isSelected ? 2 : 1,
-              borderColor: isPinned
-                ? "#E8B84A"
-                : isSelected
-                  ? "#16A34A"
-                  : "rgba(255,255,255,0.45)",
-            }}
-          >
-            {item.image_url ? (
-              <Image
-                source={{ uri: item.image_url }}
-                style={{
-                  width: "100%",
-                  height: 62,
-                  borderRadius: 7,
-                  backgroundColor: "#334155",
-                }}
-                resizeMode="cover"
-              />
-            ) : (
-              <View
-                style={{
-                  height: 62,
-                  borderRadius: 7,
-                  backgroundColor: "#334155",
-                  justifyContent: "center",
-                  alignItems: "center",
-                }}
-              >
-                <Text style={{ fontSize: 24 }}>📦</Text>
-              </View>
-            )}
-
-            <Text
-              numberOfLines={1}
-              style={{
-                color: "white",
-                fontSize: 11,
-                fontWeight: "800",
-                marginTop: 5,
-              }}
-            >
-              {item.title}
-            </Text>
-
-            <Text
-              style={{
-                color: "#E8B84A",
-                fontSize: 11,
-                fontWeight: "900",
-                marginTop: 3,
-              }}
-            >
-             GH₵ {getEffectivePrice(item).toFixed(2)}
-            </Text>
-
-            {isPinned && (
-              <Text
-                style={{
-                  color: "#E8B84A",
-                  fontSize: 9,
-                  fontWeight: "900",
-                  marginTop: 3,
-                }}
-              >
-                ● HOST PINNED
-              </Text>
-            )}
-          </TouchableOpacity>
-        );
-      }}
-    />
-  </View>
-)}
-
-{/* 🛒 BUY SELECTED PRODUCT */}
-
-{product && (
-  <TouchableOpacity
-    onPress={addToCart}
-    activeOpacity={0.8}
-    style={{
-      position: "absolute",
-      bottom: 10,
-      right: 10,
-      backgroundColor: "#16a34a",
-      paddingHorizontal: 16,
-      paddingVertical: 11,
-      borderRadius: 20,
-      zIndex: 20,
-    }}
-  >
-    <Text
-      style={{
-        color: "#FFFFFF",
-        fontWeight: "bold",
-        fontSize: 14,
-      }}
-    >
-      🛒 BUY NOW
-    </Text>
-  </TouchableOpacity>
-  
-)}
-<TouchableOpacity
-  onPress={() =>
-    setExpandedVideo((previous) => !previous)
-  }
-  style={{
-    position: "absolute",
-    top: 8,
-    right: 8,
-    zIndex: 30,
-    backgroundColor: "rgba(0,0,0,0.8)",
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 10,
-  }}
->
-  <Text style={{ color: "white", fontWeight: "900" }}>
-    {expandedVideo ? "✕ CLOSE" : "⛶ EXPAND"}
-  </Text>
-</TouchableOpacity>
-      </View>
-      {/* ==================================================
-          🎤 REQUEST TO SPEAK
-      ================================================== */}
-
-      {live.status === "live" &&
-        live.is_active === true &&
-        viewer &&
-        viewer.canPublish !== true && (
-          <View
-            style={{
-              marginTop: 12,
-              padding: 14,
-              backgroundColor: "#07111F",
-              borderRadius: 12,
-              borderWidth: 1,
-              borderColor: "#E8B84A",
-            }}
-          >
-            <Text
-              style={{
-                color: "#E8B84A",
-                fontWeight: "900",
-                fontSize: 15,
-                marginBottom: 6,
-              }}
-            >
-              🎤 Join the Conversation
-            </Text>
-
-            <Text
-              style={{
-                color: "white",
-                fontSize: 12,
-                marginBottom: 12,
-              }}
-            >
-              Request permission from the host to join this
-              live session as an audio speaker. You can choose
-              whether to turn on your camera after approval.
-            </Text>
-
-            <TouchableOpacity
-              onPress={requestToSpeak}
-              disabled={
-                speakerBusy || speakerStatus === "pending"
-              }
-              style={{
-                backgroundColor:
-                  speakerStatus === "pending"
-                    ? "#64748b"
-                    : "#E8B84A",
-                padding: 13,
-                borderRadius: 10,
-                alignItems: "center",
-                opacity: speakerBusy ? 0.6 : 1,
-              }}
-            >
-              {speakerBusy ? (
-                <ActivityIndicator color="#07111F" />
-              ) : (
-                <Text
-                  style={{
-                    color: "#07111F",
-                    fontWeight: "900",
-                  }}
-                >
-                  {speakerStatus === "pending"
-                    ? "REQUEST PENDING..."
-                    : speakerStatus === "rejected"
-                      ? "REQUEST TO SPEAK AGAIN"
-                      : "REQUEST TO SPEAK"}
-                </Text>
-              )}
-            </TouchableOpacity>
-
-            {speakerMessage ? (
-              <Text
-                style={{
-                  color:
-                    speakerStatus === "rejected"
-                      ? "#FCA5A5"
-                      : "#E8B84A",
-                  marginTop: 10,
-                  textAlign: "center",
-                  fontSize: 12,
-                }}
-              >
-                {speakerMessage}
-              </Text>
-            ) : null}
-          </View>
-        )}
-
-      {/* ==================================================
-          🎤 APPROVED SPEAKER CONTROLS
-      ================================================== */}
-
-      {viewer?.canPublish === true && (
-        <View
-          style={{
-            marginTop: 12,
-            padding: 12,
-            backgroundColor: "#07111F",
-            borderRadius: 12,
-            borderWidth: 1,
-            borderColor: "#E8B84A",
-          }}
-        >
-          <Text
-            style={{
-              color: "#E8B84A",
-              fontWeight: "900",
-              textAlign: "center",
-              marginBottom: 10,
-            }}
-          >
-            🎤 You are approved as a guest speaker!
-          </Text>
-
-          <Text
-            style={{
-              color: hostMuted ? "#FCA5A5" : "white",
-              textAlign: "center",
-              fontSize: 12,
-              marginBottom: 12,
-            }}
-          >
-            {hostMuted
-              ? "The host has muted your microphone. You can still watch the broadcast. Your microphone will be restored when the host unmutes you."
-              : "Your microphone is enabled. You can speak with your camera off or turn it on below."}
-          </Text>
-
-          <TouchableOpacity
-            onPress={toggleCamera}
-            style={{
-              backgroundColor: cameraEnabled
-                ? "#DC2626"
-                : "#E8B84A",
-              padding: 13,
-              borderRadius: 10,
-              alignItems: "center",
-            }}
-          >
-            <Text
-              style={{
-                color: cameraEnabled ? "white" : "#07111F",
-                fontWeight: "900",
-              }}
-            >
-              {cameraEnabled
-                ? "📷 TURN CAMERA OFF"
-                : "📷 TURN CAMERA ON"}
-            </Text>
-          </TouchableOpacity>
-
-          <Text
-            style={{
-              color: "#CBD5E1",
-              fontSize: 11,
-              textAlign: "center",
-              marginTop: 8,
-            }}
-          >
-            Camera: {cameraEnabled ? "ON" : "OFF"}
-            {" • "}
-            Microphone: {hostMuted ? "MUTED BY HOST" : "READY"}
-          </Text>
-        </View>
-      )}
-
-      {/* ==================================================
-          ⛶ FULLSCREEN CONTROL
-      ================================================== */}
-
-      <TouchableOpacity
-        onPress={() =>
-          setExpandedVideo((previous) => !previous)
-        }
-        style={{
-          position: "absolute",
-          top: 12,
-          right: 12,
-          zIndex: 20,
-          backgroundColor: "rgba(0,0,0,0.75)",
-          paddingHorizontal: 14,
-          paddingVertical: 10,
-          borderRadius: 10,
-        }}
-      >
-        <Text style={{ color: "white", fontWeight: "900" }}>
-          {expandedVideo ? "✕ CLOSE" : "⛶ EXPAND"}
-        </Text>
-      </TouchableOpacity>
-
-      {/* ==================================================
-          💬 COMMENTS OVER VIDEO
-      ================================================== */}
-
-      {expandedVideo && (
-        <View
-          pointerEvents="box-none"
-          style={{
-            position: "absolute",
-            bottom: 0,
-            left: 0,
-            right: 0,
-            padding: 12,
-            backgroundColor: "rgba(0,0,0,0.5)",
-          }}
-        >
-          <Text
-            style={{
-              color: "#E8B84A",
-              fontWeight: "900",
-              marginBottom: 8,
-            }}
-          >
-            LIVE COMMENTS
-          </Text>
-
-          <FlatList
-            data={messages.slice(0, 6).reverse()}
-            inverted={false}
-            keyExtractor={(item) => item.id.toString()}
-            style={{ maxHeight: 125 }}
-            renderItem={({ item }) => (
-              <Text
-                style={{
-                  color: "white",
-                  fontSize: 13,
-                  paddingVertical: 4,
-                }}
-              >
-                {item.text}
-              </Text>
-            )}
-          />
-
-          <View
-            style={{
-              flexDirection: "row",
-              marginTop: 8,
-              gap: 8,
-            }}
-          >
-            <TextInput
-              value={chatText}
-              onChangeText={setChatText}
-              placeholder="Write a comment..."
-              placeholderTextColor="#BBBBBB"
-              returnKeyType="send"
-              onSubmitEditing={sendMessage}
-              style={{
-                flex: 1,
-                backgroundColor: "white",
-                color: "#111827",
-                borderRadius: 10,
-                paddingHorizontal: 12,
-                minHeight: 42,
-              }}
-            />
-
-            <TouchableOpacity
-              onPress={sendMessage}
-              style={{
-                backgroundColor: "#E8B84A",
-                paddingHorizontal: 14,
-                justifyContent: "center",
-                borderRadius: 10,
-              }}
-            >
-              <Text
-                style={{
-                  color: "#07111F",
-                  fontWeight: "900",
-                }}
-              >
-                Send
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
-
-      {/* ==================================================
-          🛍️ PRODUCT DETAILS
-      ================================================== */}
-
-      {product && (
-        <View
-          style={{
-            flexDirection: "row",
-            marginTop: 12,
-            padding: 10,
-            borderWidth: 1,
-            borderColor: "#eee",
-            borderRadius: 12,
-          }}
-        >
-          {product.image_url ? (
-  <Image
-    source={{ uri: product.image_url }}
-    style={{
-      width: 70,
-      height: 70,
-      borderRadius: 10,
-      backgroundColor: "#f1f5f9",
-    }}
-  />
-) : (
-  <View
-    style={{
-      width: 70,
-      height: 70,
-      borderRadius: 10,
-      backgroundColor: "#e5e7eb",
-      justifyContent: "center",
-      alignItems: "center",
-    }}
-  >
-    <Text style={{ fontSize: 24 }}>📦</Text>
-  </View>
-)}
-
-          <View
-            style={{
-              marginLeft: 10,
-              flex: 1,
-            }}
-          >
-            <Text style={{ fontWeight: "bold" }}>
-              {product.title}
-            </Text>
-
-            <Text
-              style={{
-                color: "green",
-                marginTop: 4,
-              }}
-            >
-            GHS {Number(product.price ?? 0).toFixed(2)}
-            </Text>
-
-            <TouchableOpacity
-              onPress={() =>
-  router.push(`/itemdetail/${product.id}` as any)
-}
-              style={{
-                marginTop: 6,
-                backgroundColor: "#2563eb",
-                padding: 8,
-                borderRadius: 8,
-              }}
-            >
-              <Text
-                style={{
-                  color: "white",
-                  textAlign: "center",
-                }}
-              >
-                View Product
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
-
-      {/* ==================================================
-          💬 LIVE CHAT
-      ================================================== */}
-
-      {!expandedVideo && (
-        <>
-          <Text
-            style={{
-              marginTop: 14,
-              fontWeight: "bold",
-            }}
-          >
-            💬 Live Chat
-          </Text>
-
-          <FlatList
-            data={messages}
-            inverted
-            keyExtractor={(item) => item.id.toString()}
-            style={{
-              height: 160,
-              marginTop: 6,
-            }}
-            renderItem={({ item }) => (
-              <Text style={{ paddingVertical: 2 }}>
-                {item.text}
-              </Text>
-            )}
-            ListEmptyComponent={
-              <Text
-                style={{
-                  textAlign: "center",
-                  marginTop: 20,
-                  color: "gray",
-                }}
-              >
-                No messages yet...
-              </Text>
-            }
-          />
-
-          {/* ✉️ CHAT INPUT */}
-
-          <View
-            style={{
-              flexDirection: "row",
-              marginTop: 6,
-            }}
-          >
-            <TextInput
-              value={chatText}
-              onChangeText={setChatText}
-              placeholder="Type message..."
-              style={{
-                flex: 1,
-                borderWidth: 1,
-                borderColor: "#ddd",
-                borderRadius: 8,
-                padding: 8,
-              }}
-            />
-
-            <TouchableOpacity
-              onPress={sendMessage}
-              style={{
-                backgroundColor: "#2563eb",
-                paddingHorizontal: 14,
-                marginLeft: 6,
-                borderRadius: 8,
-                justifyContent: "center",
-              }}
-            >
-              <Text style={{ color: "white" }}>Send</Text>
-            </TouchableOpacity>
-          </View>
-        </>
-      )}
-
-      {/* ==================================================
-          ▶️ OPEN OLD YOUTUBE STREAM
-      ================================================== */}
-
-      {live.youtube_url && (
-        <TouchableOpacity
-          onPress={() =>
-            Linking.openURL(live.youtube_url)
-          }
-          style={{
-            marginTop: 10,
-            padding: 10,
-            borderRadius: 10,
-            borderWidth: 1,
-            borderColor: "#ddd",
-          }}
-        >
-          <Text style={{ textAlign: "center" }}>
-            Open in YouTube
-          </Text>
-        </TouchableOpacity>
-      )}
-
-      {/* ==================================================
-          🏠 BACK TO HOME
-      ================================================== */}
-
-      <TouchableOpacity
-        onPress={() => router.replace("/browse")}
-        style={{
-          marginTop: 20,
-          padding: 12,
-          backgroundColor: "#000",
-          borderRadius: 10,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          marginBottom: 5,
         }}
       >
         <Text
           style={{
-            color: "white",
-            textAlign: "center",
+            color: GOLD,
+            fontSize: 11,
+            fontWeight: "900",
+            letterSpacing: 1,
           }}
         >
-          Back to Home
+          💬 LIVE COMMENTS
         </Text>
-      </TouchableOpacity>
+
+        <Text
+          style={{
+            color: MUTED,
+            fontSize: 10,
+          }}
+        >
+          {messages.length} messages
+        </Text>
+      </View>
+
+      <FlatList
+        data={messages.slice(0, 5).reverse()}
+        inverted={false}
+        keyExtractor={(item, index) =>
+          String(item.id ?? index)
+        }
+        style={{
+          maxHeight: expandedVideo ? 105 : 72,
+        }}
+        keyboardShouldPersistTaps="handled"
+        renderItem={({ item }) => (
+          <Text
+            numberOfLines={2}
+            style={{
+              color: WHITE,
+              fontSize: 12,
+              paddingVertical: 2,
+            }}
+          >
+            {item.text}
+          </Text>
+        )}
+        ListEmptyComponent={
+          <Text
+            style={{
+              color: MUTED,
+              fontSize: 11,
+              paddingVertical: 5,
+            }}
+          >
+            Be the first to comment.
+          </Text>
+        }
+      />
+
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          marginTop: 7,
+          gap: 7,
+        }}
+      >
+        <TextInput
+          value={chatText}
+          onChangeText={setChatText}
+          placeholder="Write a comment..."
+          placeholderTextColor="#94A3B8"
+          returnKeyType="send"
+          onSubmitEditing={sendMessage}
+          style={{
+            flex: 1,
+            minHeight: 40,
+            color: WHITE,
+            backgroundColor: "rgba(255,255,255,0.10)",
+            borderWidth: 1,
+            borderColor: "rgba(255,255,255,0.15)",
+            borderRadius: 12,
+            paddingHorizontal: 12,
+            paddingVertical: 8,
+            fontSize: 12,
+          }}
+        />
+
+        <TouchableOpacity
+          onPress={sendMessage}
+          activeOpacity={0.8}
+          style={{
+            minHeight: 40,
+            paddingHorizontal: 14,
+            backgroundColor: GOLD,
+            borderRadius: 12,
+            justifyContent: "center",
+            alignItems: "center",
+          }}
+        >
+          <Text
+            style={{
+              color: NAVY,
+              fontWeight: "900",
+              fontSize: 12,
+            }}
+          >
+            SEND
+          </Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+
+  return (
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: NAVY,
+        ...(expandedVideo
+          ? {
+              position: "absolute" as const,
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              zIndex: 999,
+            }
+          : {}),
+      }}
+    >
+      <StatusBar
+        hidden={expandedVideo}
+        barStyle="light-content"
+        backgroundColor={NAVY}
+      />
+
+      {/* ==================================================
+          🎥 EXPANDED VIDEO VIEW
+      ================================================== */}
+
+      {expandedVideo ? (
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: "#000000",
+          }}
+        >
+          <View
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              backgroundColor: "#000000",
+            }}
+          >
+            {viewer ? (
+              <LiveKitViewer
+                key={String(viewer.token)}
+                serverUrl={viewer.url}
+                token={viewer.token}
+                canPublish={viewer.canPublish === true}
+                cameraEnabled={cameraEnabled}
+                hostMuted={hostMuted}
+                onParticipantCountChange={setViewerCount}
+              />
+            ) : (
+              <View
+                style={{
+                  flex: 1,
+                  justifyContent: "center",
+                  alignItems: "center",
+                  padding: 25,
+                }}
+              >
+                <Text
+                  style={{
+                    color: WHITE,
+                    textAlign: "center",
+                    fontSize: 15,
+                    fontWeight: "700",
+                  }}
+                >
+                  {viewerError || "Stream not available"}
+                </Text>
+
+                <TouchableOpacity
+                  onPress={() => {
+                    setLoading(true);
+                    void loadLive();
+                  }}
+                  style={{
+                    marginTop: 18,
+                    backgroundColor: GOLD,
+                    borderRadius: 12,
+                    paddingHorizontal: 20,
+                    paddingVertical: 12,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: NAVY,
+                      fontWeight: "900",
+                    }}
+                  >
+                    TRY AGAIN
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+
+          {/* Expanded header */}
+
+          <View
+            style={{
+              position: "absolute",
+              top: Platform.OS === "ios" ? 42 : 16,
+              left: 12,
+              right: 12,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              zIndex: 20,
+            }}
+          >
+            <View
+              style={{
+                flex: 1,
+                marginRight: 10,
+                backgroundColor: "rgba(7,17,31,0.82)",
+                borderRadius: 14,
+                paddingHorizontal: 12,
+                paddingVertical: 9,
+              }}
+            >
+              <Text
+                numberOfLines={1}
+                style={{
+                  color: WHITE,
+                  fontSize: 14,
+                  fontWeight: "900",
+                }}
+              >
+                {live.title || "Nasara Live"}
+              </Text>
+
+              <Text
+                style={{
+                  color: GOLD,
+                  fontSize: 10,
+                  fontWeight: "900",
+                  marginTop: 3,
+                }}
+              >
+                ● LIVE  ·  👁️ {viewerCount} WATCHING
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              onPress={() =>
+                setExpandedVideo(false)
+              }
+              activeOpacity={0.85}
+              style={{
+                backgroundColor: GOLD,
+                paddingHorizontal: 15,
+                paddingVertical: 12,
+                borderRadius: 13,
+              }}
+            >
+              <Text
+                style={{
+                  color: NAVY,
+                  fontWeight: "900",
+                  fontSize: 12,
+                }}
+              >
+                ✕ CLOSE
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Expanded buy button */}
+
+          {product && (
+            <TouchableOpacity
+              onPress={addToCart}
+              activeOpacity={0.85}
+              style={{
+                position: "absolute",
+                right: 14,
+                bottom: 230,
+                zIndex: 25,
+                backgroundColor: GOLD,
+                paddingHorizontal: 18,
+                paddingVertical: 13,
+                borderRadius: 15,
+                borderWidth: 1,
+                borderColor: "#FFFFFF",
+              }}
+            >
+              <Text
+                style={{
+                  color: NAVY,
+                  fontWeight: "900",
+                  fontSize: 13,
+                }}
+              >
+                🛒 BUY NOW · {formatPrice(effectivePrice)}
+              </Text>
+            </TouchableOpacity>
+          )}
+
+          {renderLiveComments()}
+        </View>
+      ) : (
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{
+            paddingHorizontal: 14,
+            paddingTop: Platform.OS === "ios" ? 48 : 16,
+            paddingBottom: 35,
+          }}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* ==================================================
+              🟡 PREMIUM HEADER
+          ================================================== */}
+
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              marginBottom: 16,
+            }}
+          >
+            <TouchableOpacity
+              onPress={() => router.back()}
+              activeOpacity={0.8}
+              style={{
+                width: 42,
+                height: 42,
+                borderRadius: 14,
+                backgroundColor: NAVY_LIGHT,
+                borderWidth: 1,
+                borderColor: "rgba(232,184,74,0.35)",
+                justifyContent: "center",
+                alignItems: "center",
+                marginRight: 10,
+              }}
+            >
+              <Text
+                style={{
+                  color: GOLD,
+                  fontSize: 22,
+                  fontWeight: "900",
+                }}
+              >
+                ‹
+              </Text>
+            </TouchableOpacity>
+
+            <View style={{ flex: 1 }}>
+              <Text
+                numberOfLines={1}
+                style={{
+                  color: WHITE,
+                  fontSize: 17,
+                  fontWeight: "900",
+                }}
+              >
+                {live.title || "Nasara Live"}
+              </Text>
+
+              <Text
+                style={{
+                  color: GOLD,
+                  fontSize: 10,
+                  fontWeight: "900",
+                  marginTop: 3,
+                  letterSpacing: 1,
+                }}
+              >
+                NASARA LIVE SHOPPING
+              </Text>
+            </View>
+
+            <View
+              style={{
+                backgroundColor: "#7F1D1D",
+                borderRadius: 10,
+                paddingHorizontal: 9,
+                paddingVertical: 7,
+                marginRight: 7,
+              }}
+            >
+              <Text
+                style={{
+                  color: WHITE,
+                  fontSize: 10,
+                  fontWeight: "900",
+                }}
+              >
+                ● LIVE
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              onPress={() => router.push("/cart" as any)}
+              activeOpacity={0.85}
+              style={{
+                backgroundColor: GOLD,
+                borderRadius: 12,
+                paddingHorizontal: 11,
+                paddingVertical: 9,
+              }}
+            >
+              <Text
+                style={{
+                  color: NAVY,
+                  fontSize: 12,
+                  fontWeight: "900",
+                }}
+              >
+                🛒 {cartCount}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* ==================================================
+              🎥 LIVE VIDEO PLAYER
+          ================================================== */}
+
+          <View
+            style={{
+              width: "100%",
+              aspectRatio: 16 / 9,
+              borderRadius: 20,
+              overflow: "hidden",
+              backgroundColor: "#000000",
+              borderWidth: 1,
+              borderColor: "rgba(232,184,74,0.5)",
+              position: "relative",
+            }}
+          >
+            {viewer ? (
+              <LiveKitViewer
+                key={String(viewer.token)}
+                serverUrl={viewer.url}
+                token={viewer.token}
+                canPublish={viewer.canPublish === true}
+                cameraEnabled={cameraEnabled}
+                hostMuted={hostMuted}
+                onParticipantCountChange={setViewerCount}
+              />
+            ) : (
+              <View
+                style={{
+                  flex: 1,
+                  justifyContent: "center",
+                  alignItems: "center",
+                  padding: 20,
+                }}
+              >
+                <Text
+                  style={{
+                    color: WHITE,
+                    textAlign: "center",
+                    fontSize: 14,
+                    fontWeight: "700",
+                  }}
+                >
+                  {viewerError || "Stream not available"}
+                </Text>
+
+                <TouchableOpacity
+                  onPress={() => {
+                    setLoading(true);
+                    void loadLive();
+                  }}
+                  style={{
+                    marginTop: 14,
+                    backgroundColor: GOLD,
+                    paddingHorizontal: 18,
+                    paddingVertical: 10,
+                    borderRadius: 10,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: NAVY,
+                      fontWeight: "900",
+                    }}
+                  >
+                    TRY AGAIN
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+            {/* Video status */}
+
+            <View
+              pointerEvents="none"
+              style={{
+                position: "absolute",
+                top: 10,
+                left: 10,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              <View
+                style={{
+                  backgroundColor: "#991B1B",
+                  borderRadius: 8,
+                  paddingHorizontal: 9,
+                  paddingVertical: 5,
+                }}
+              >
+                <Text
+                  style={{
+                    color: WHITE,
+                    fontSize: 10,
+                    fontWeight: "900",
+                  }}
+                >
+                  ● LIVE
+                </Text>
+              </View>
+
+              <View
+                style={{
+                  backgroundColor: "rgba(7,17,31,0.8)",
+                  borderRadius: 8,
+                  paddingHorizontal: 9,
+                  paddingVertical: 5,
+                }}
+              >
+                <Text
+                  style={{
+                    color: WHITE,
+                    fontSize: 10,
+                    fontWeight: "800",
+                  }}
+                >
+                  👁️ {viewerCount}
+                </Text>
+              </View>
+            </View>
+
+            {/* Expand video */}
+
+            <TouchableOpacity
+              onPress={() => setExpandedVideo(true)}
+              activeOpacity={0.85}
+              style={{
+                position: "absolute",
+                top: 10,
+                right: 10,
+                backgroundColor: "rgba(7,17,31,0.88)",
+                borderWidth: 1,
+                borderColor: "rgba(232,184,74,0.5)",
+                paddingHorizontal: 11,
+                paddingVertical: 8,
+                borderRadius: 10,
+                zIndex: 20,
+              }}
+            >
+              <Text
+                style={{
+                  color: GOLD,
+                  fontWeight: "900",
+                  fontSize: 11,
+                }}
+              >
+                ⛶ EXPAND
+              </Text>
+            </TouchableOpacity>
+
+            {/* Comments stay visible over video */}
+
+            {renderLiveComments()}
+          </View>
+
+          {/* ==================================================
+              🛍️ LIVE PRODUCT SELECTION
+          ================================================== */}
+
+          <View style={{ marginTop: 20 }}>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                marginBottom: 10,
+              }}
+            >
+              <View>
+                <Text
+                  style={{
+                    color: WHITE,
+                    fontSize: 16,
+                    fontWeight: "900",
+                  }}
+                >
+                  Shop This Live
+                </Text>
+
+                <Text
+                  style={{
+                    color: MUTED,
+                    fontSize: 11,
+                    marginTop: 3,
+                  }}
+                >
+                  Select a product to view its price.
+                </Text>
+              </View>
+
+              <View
+                style={{
+                  backgroundColor: NAVY_LIGHT,
+                  borderRadius: 9,
+                  paddingHorizontal: 9,
+                  paddingVertical: 6,
+                }}
+              >
+                <Text
+                  style={{
+                    color: GOLD,
+                    fontSize: 10,
+                    fontWeight: "900",
+                  }}
+                >
+                  {liveProducts.length} PRODUCTS
+                </Text>
+              </View>
+            </View>
+
+            {liveProducts.length > 0 ? (
+              <FlatList
+                horizontal
+                data={liveProducts}
+                keyExtractor={(item) => String(item.id)}
+                showsHorizontalScrollIndicator={false}
+                nestedScrollEnabled
+                contentContainerStyle={{
+                  paddingRight: 8,
+                }}
+                renderItem={({ item }) => {
+                  const isSelected =
+                    String(item.id) ===
+                    String(product?.id);
+
+                  const isPinned =
+                    String(item.id) ===
+                    String(pinnedProductId);
+
+                  return (
+                    <TouchableOpacity
+                      onPress={() =>
+                        updatePinnedProduct(item.id)
+                      }
+                      activeOpacity={0.85}
+                      style={{
+                        width: 142,
+                        marginRight: 10,
+                        padding: 9,
+                        borderRadius: 15,
+                        backgroundColor: NAVY_LIGHT,
+                        borderWidth: isSelected ? 2 : 1,
+                        borderColor: isSelected
+                          ? GOLD
+                          : "rgba(255,255,255,0.12)",
+                      }}
+                    >
+                      {item.image_url ? (
+                        <Image
+                          source={{ uri: item.image_url }}
+                          style={{
+                            width: "100%",
+                            height: 88,
+                            borderRadius: 10,
+                            backgroundColor: "#243449",
+                          }}
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <View
+                          style={{
+                            height: 88,
+                            borderRadius: 10,
+                            backgroundColor: "#243449",
+                            justifyContent: "center",
+                            alignItems: "center",
+                          }}
+                        >
+                          <Text style={{ fontSize: 30 }}>
+                            📦
+                          </Text>
+                        </View>
+                      )}
+
+                      <Text
+                        numberOfLines={2}
+                        style={{
+                          color: WHITE,
+                          fontSize: 12,
+                          fontWeight: "800",
+                          marginTop: 8,
+                          minHeight: 32,
+                        }}
+                      >
+                        {item.title}
+                      </Text>
+
+                      <Text
+                        style={{
+                          color: GOLD,
+                          fontSize: 12,
+                          fontWeight: "900",
+                          marginTop: 5,
+                        }}
+                      >
+                        {formatPrice(
+                          getEffectivePrice(item)
+                        )}
+                      </Text>
+
+                      {isPinned && (
+                        <Text
+                          style={{
+                            color: GOLD,
+                            fontSize: 9,
+                            fontWeight: "900",
+                            marginTop: 5,
+                          }}
+                        >
+                          ★ HOST PINNED
+                        </Text>
+                      )}
+
+                      {isSelected && (
+                        <Text
+                          style={{
+                            color: "#86EFAC",
+                            fontSize: 9,
+                            fontWeight: "900",
+                            marginTop: 4,
+                          }}
+                        >
+                          SELECTED
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+                  );
+                }}
+              />
+            ) : (
+              <View
+                style={{
+                  backgroundColor: NAVY_LIGHT,
+                  padding: 18,
+                  borderRadius: 14,
+                  borderWidth: 1,
+                  borderColor: "rgba(255,255,255,0.08)",
+                }}
+              >
+                <Text
+                  style={{
+                    color: MUTED,
+                    textAlign: "center",
+                    fontSize: 12,
+                  }}
+                >
+                  No products have been added to this live stream yet.
+                </Text>
+              </View>
+            )}
+          </View>
+
+          {/* ==================================================
+              🛒 SELECTED PRODUCT DETAILS
+          ================================================== */}
+
+          {product && (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                marginTop: 16,
+                padding: 12,
+                backgroundColor: NAVY_LIGHT,
+                borderRadius: 17,
+                borderWidth: 1,
+                borderColor: "rgba(232,184,74,0.35)",
+              }}
+            >
+              {product.image_url ? (
+                <Image
+                  source={{ uri: product.image_url }}
+                  style={{
+                    width: 82,
+                    height: 82,
+                    borderRadius: 12,
+                    backgroundColor: "#243449",
+                  }}
+                  resizeMode="cover"
+                />
+              ) : (
+                <View
+                  style={{
+                    width: 82,
+                    height: 82,
+                    borderRadius: 12,
+                    backgroundColor: "#243449",
+                    justifyContent: "center",
+                    alignItems: "center",
+                  }}
+                >
+                  <Text style={{ fontSize: 30 }}>📦</Text>
+                </View>
+              )}
+
+              <View
+                style={{
+                  flex: 1,
+                  marginLeft: 12,
+                  marginRight: 8,
+                }}
+              >
+                <Text
+                  numberOfLines={2}
+                  style={{
+                    color: WHITE,
+                    fontWeight: "900",
+                    fontSize: 14,
+                  }}
+                >
+                  {product.title}
+                </Text>
+
+                <Text
+                  style={{
+                    color: GOLD,
+                    fontSize: 16,
+                    fontWeight: "900",
+                    marginTop: 6,
+                  }}
+                >
+                  {formatPrice(effectivePrice)}
+                </Text>
+
+                <TouchableOpacity
+                  onPress={() =>
+                    router.push(
+                      `/itemdetail/${product.id}` as any
+                    )
+                  }
+                  activeOpacity={0.8}
+                  style={{
+                    alignSelf: "flex-start",
+                    marginTop: 7,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: "#93C5FD",
+                      fontSize: 11,
+                      fontWeight: "800",
+                    }}
+                  >
+                    VIEW PRODUCT DETAILS →
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <TouchableOpacity
+                onPress={addToCart}
+                activeOpacity={0.85}
+                style={{
+                  backgroundColor: GOLD,
+                  borderRadius: 12,
+                  paddingHorizontal: 12,
+                  paddingVertical: 13,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Text
+                  style={{
+                    color: NAVY,
+                    fontWeight: "900",
+                    fontSize: 11,
+                  }}
+                >
+                  🛒 ADD
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* ==================================================
+              🎤 REQUEST TO SPEAK
+          ================================================== */}
+
+          {live.status === "live" &&
+            live.is_active === true &&
+            viewer &&
+            viewer.canPublish !== true && (
+              <View
+                style={{
+                  marginTop: 18,
+                  padding: 16,
+                  backgroundColor: NAVY_LIGHT,
+                  borderRadius: 17,
+                  borderWidth: 1,
+                  borderColor: "rgba(232,184,74,0.4)",
+                }}
+              >
+                <Text
+                  style={{
+                    color: GOLD,
+                    fontWeight: "900",
+                    fontSize: 15,
+                    marginBottom: 7,
+                  }}
+                >
+                  🎤 Join the Conversation
+                </Text>
+
+                <Text
+                  style={{
+                    color: "#CBD5E1",
+                    fontSize: 12,
+                    lineHeight: 19,
+                    marginBottom: 13,
+                  }}
+                >
+                  Request permission from the host to join this live session as an audio speaker. You can choose whether to turn on your camera after approval.
+                </Text>
+
+                <TouchableOpacity
+                  onPress={requestToSpeak}
+                  disabled={
+                    speakerBusy ||
+                    speakerStatus === "pending"
+                  }
+                  activeOpacity={0.85}
+                  style={{
+                    backgroundColor:
+                      speakerStatus === "pending"
+                        ? "#475569"
+                        : GOLD,
+                    padding: 13,
+                    borderRadius: 12,
+                    alignItems: "center",
+                    opacity: speakerBusy ? 0.65 : 1,
+                  }}
+                >
+                  {speakerBusy ? (
+                    <ActivityIndicator color={NAVY} />
+                  ) : (
+                    <Text
+                      style={{
+                        color:
+                          speakerStatus === "pending"
+                            ? WHITE
+                            : NAVY,
+                        fontWeight: "900",
+                        fontSize: 12,
+                      }}
+                    >
+                      {speakerStatus === "pending"
+                        ? "REQUEST PENDING..."
+                        : speakerStatus === "rejected"
+                          ? "REQUEST TO SPEAK AGAIN"
+                          : "REQUEST TO SPEAK"}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+
+                {speakerMessage ? (
+                  <Text
+                    style={{
+                      color:
+                        speakerStatus === "rejected"
+                          ? "#FCA5A5"
+                          : GOLD,
+                      marginTop: 10,
+                      textAlign: "center",
+                      fontSize: 11,
+                      lineHeight: 17,
+                    }}
+                  >
+                    {speakerMessage}
+                  </Text>
+                ) : null}
+              </View>
+            )}
+
+          {/* ==================================================
+              🎤 APPROVED SPEAKER CONTROLS
+          ================================================== */}
+
+          {viewer?.canPublish === true && (
+            <View
+              style={{
+                marginTop: 18,
+                padding: 16,
+                backgroundColor: NAVY_LIGHT,
+                borderRadius: 17,
+                borderWidth: 1,
+                borderColor: "rgba(232,184,74,0.4)",
+              }}
+            >
+              <Text
+                style={{
+                  color: GOLD,
+                  fontWeight: "900",
+                  textAlign: "center",
+                  marginBottom: 10,
+                  fontSize: 14,
+                }}
+              >
+                🎤 You Are an Approved Guest Speaker
+              </Text>
+
+              <Text
+                style={{
+                  color: hostMuted ? "#FCA5A5" : WHITE,
+                  textAlign: "center",
+                  fontSize: 12,
+                  lineHeight: 18,
+                  marginBottom: 13,
+                }}
+              >
+                {hostMuted
+                  ? "The host has muted your microphone. You can still watch the broadcast. Your microphone will be restored when the host unmutes you."
+                  : "Your microphone is enabled. You can speak with your camera off or turn it on below."}
+              </Text>
+
+              <TouchableOpacity
+                onPress={toggleCamera}
+                activeOpacity={0.85}
+                style={{
+                  backgroundColor: cameraEnabled
+                    ? "#DC2626"
+                    : GOLD,
+                  padding: 13,
+                  borderRadius: 12,
+                  alignItems: "center",
+                }}
+              >
+                <Text
+                  style={{
+                    color: cameraEnabled ? WHITE : NAVY,
+                    fontWeight: "900",
+                    fontSize: 12,
+                  }}
+                >
+                  {cameraEnabled
+                    ? "📷 TURN CAMERA OFF"
+                    : "📷 TURN CAMERA ON"}
+                </Text>
+              </TouchableOpacity>
+
+              <Text
+                style={{
+                  color: MUTED,
+                  fontSize: 11,
+                  textAlign: "center",
+                  marginTop: 10,
+                }}
+              >
+                Camera: {cameraEnabled ? "ON" : "OFF"}
+                {"  •  "}
+                Microphone:{" "}
+                {hostMuted ? "MUTED BY HOST" : "READY"}
+              </Text>
+
+              {speakerMessage ? (
+                <Text
+                  style={{
+                    color: GOLD,
+                    fontSize: 11,
+                    textAlign: "center",
+                    marginTop: 8,
+                  }}
+                >
+                  {speakerMessage}
+                </Text>
+              ) : null}
+            </View>
+          )}
+
+          {/* ==================================================
+              🏠 BACK TO NASARA
+          ================================================== */}
+
+          <TouchableOpacity
+            onPress={() => router.replace("/browse")}
+            activeOpacity={0.85}
+            style={{
+              marginTop: 20,
+              padding: 15,
+              backgroundColor: NAVY_LIGHT,
+              borderRadius: 13,
+              borderWidth: 1,
+              borderColor: "rgba(232,184,74,0.3)",
+              alignItems: "center",
+            }}
+          >
+            <Text
+              style={{
+                color: GOLD,
+                fontWeight: "900",
+                fontSize: 12,
+              }}
+            >
+              ← BACK TO NASARA
+            </Text>
+          </TouchableOpacity>
+        </ScrollView>
+      )}
     </View>
   );
 }
