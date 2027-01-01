@@ -65,10 +65,20 @@ type LiveMessage = {
 type ActiveStream = {
   id: string;
   title: string;
-  live_type?: "normal" | "shopping" | null;
+  live_type?: "normal" | "shopping" | "auction" | null;
   product_id?: number | null;
   pinned_product_id?: number | null;
   product_ids?: number[] | null;
+  auction_id?: string | null;
+};
+
+type AuctionOption = {
+  id: string;
+  title: string;
+  starting_price: number | null;
+  highest_bid: number | null;
+  ends_at: string | null;
+  duration_minutes: number | null;
 };
 
 type RoomConfig = {
@@ -120,7 +130,17 @@ export default function GoLiveScreen() {
 // 🛍️ LIVE SHOPPING STATES
 // ==========================================
 
-const [liveType, setLiveType] = useState<"normal" | "shopping">("normal");
+const [liveType, setLiveType] = useState<
+  "normal" | "shopping" | "auction"
+>("normal");
+
+const [availableAuctions, setAvailableAuctions] =
+  useState<AuctionOption[]>([]);
+
+const [selectedAuctionId, setSelectedAuctionId] =
+  useState<string | null>(null);
+
+const [auctionsLoading, setAuctionsLoading] = useState(false);
 
 const [availableProducts, setAvailableProducts] =
   useState<LiveShoppingProduct[]>([]);
@@ -258,6 +278,47 @@ const loadSellerProducts = useCallback(async () => {
     );
   } finally {
     setProductsLoading(false);
+  }
+}, []);
+
+// ==========================================
+// 🔨 LOAD SELLER'S ACTIVE AUCTIONS
+// ==========================================
+
+const loadSellerAuctions = useCallback(async () => {
+  setAuctionsLoading(true);
+
+  try {
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
+
+    if (userError || !user) {
+      throw new Error("Please log in to select an auction.");
+    }
+
+    const { data, error } = await (supabase as any)
+      .from("auctions")
+      .select(
+        "id, title, starting_price, highest_bid, ends_at, duration_minutes"
+      )
+      .eq("seller_id", user.id)
+      .eq("status", "live")
+      .order("created_at", { ascending: false });
+
+    if (error) throw error;
+
+    setAvailableAuctions((data || []) as AuctionOption[]);
+  } catch (error: any) {
+    console.error("Load seller auctions:", error);
+
+    showMessage(
+      "Auctions unavailable",
+      error?.message || "Could not load your active auctions."
+    );
+  } finally {
+    setAuctionsLoading(false);
   }
 }, []);
 
@@ -975,7 +1036,15 @@ const addProductsToLive = async () => {
       setActiveTitle(stream.title || "Nasara Live");
       setConnected(false);
 
-      setLiveType(stream.live_type === "shopping" ? "shopping" : "normal");
+    setLiveType(
+  stream.live_type === "shopping"
+    ? "shopping"
+    : stream.live_type === "auction"
+      ? "auction"
+      : "normal"
+);
+
+setSelectedAuctionId(stream.auction_id ?? null);
 
 const savedProductIds = stream.product_ids || [];
 
@@ -1052,7 +1121,7 @@ if (stream.live_type === "shopping" && savedProductIds.length > 0) {
         const { data, error } = await supabase
           .from("live_streams")
          .select(
-  "id, title, live_type, product_id, pinned_product_id, product_ids"
+  "id, title, live_type, product_id, pinned_product_id, product_ids, auction_id"
 )
           .eq("user_id", user.id)
           .eq("status", "live")
@@ -1114,6 +1183,13 @@ if (stream.live_type === "shopping" && savedProductIds.length > 0) {
   );
   return;
 }
+if (liveType === "auction" && !selectedAuctionId) {
+  showMessage(
+    "Select an auction",
+    "Choose one of your active auctions before starting Auction Live."
+  );
+  return;
+}
     if (loading) {
       return;
     }
@@ -1159,6 +1235,7 @@ if (stream.live_type === "shopping" && savedProductIds.length > 0) {
         await (supabase as any)
           .from("live_streams")
           .insert({
+ 
   user_id: user.id,
   title: title.trim(),
   status: "live",
@@ -1179,6 +1256,11 @@ if (stream.live_type === "shopping" && savedProductIds.length > 0) {
   pinned_product_id:
     liveType === "shopping"
       ? selectedProductIds[0]
+      : null,
+
+  auction_id:
+    liveType === "auction"
+      ? selectedAuctionId
       : null,
 })
           .select("id, title")
@@ -2317,7 +2399,175 @@ if (stream.live_type === "shopping" && savedProductIds.length > 0) {
     </Text>
   </TouchableOpacity>
 </View>
+{/* ====================================== */}
+{/* 🔨 LIVE AUCTION OPTION */}
+{/* ====================================== */}
 
+<TouchableOpacity
+  onPress={() => {
+    setLiveType("auction");
+    setSelectedProductIds([]);
+    setAvailableProducts([]);
+    void loadSellerAuctions();
+  }}
+  style={{
+    padding: 15,
+    borderRadius: 13,
+    marginBottom: 20,
+    backgroundColor:
+      liveType === "auction" ? "#263044" : COLORS.card,
+    borderWidth: 1,
+    borderColor:
+      liveType === "auction" ? COLORS.gold : COLORS.border,
+  }}
+>
+  <View style={{ flexDirection: "row", alignItems: "center" }}>
+    <Ionicons
+      name="hammer"
+      size={26}
+      color={COLORS.gold}
+    />
+
+    <View style={{ flex: 1, marginLeft: 12 }}>
+      <Text style={{
+        color: COLORS.white,
+        fontWeight: "900",
+        fontSize: 15,
+      }}>
+        Live Auction
+      </Text>
+
+      <Text style={{
+        color: COLORS.muted,
+        fontSize: 11,
+        marginTop: 4,
+      }}>
+        Broadcast your auction while buyers watch and bid.
+      </Text>
+    </View>
+
+    <Ionicons
+      name={liveType === "auction" ? "radio-button-on" : "radio-button-off"}
+      size={22}
+      color={COLORS.gold}
+    />
+  </View>
+</TouchableOpacity>
+{/* ====================================== */}
+{/* 🔨 SELECT EXISTING AUCTION */}
+{/* ====================================== */}
+
+{liveType === "auction" && (
+  <View
+    style={{
+      backgroundColor: COLORS.card,
+      borderWidth: 1,
+      borderColor: COLORS.border,
+      borderRadius: 15,
+      padding: 14,
+      marginBottom: 22,
+    }}
+  >
+    <Text style={{
+      color: COLORS.gold,
+      fontWeight: "900",
+      fontSize: 13,
+    }}>
+      SELECT YOUR ACTIVE AUCTION
+    </Text>
+
+    <Text style={{
+      color: COLORS.muted,
+      fontSize: 11,
+      marginTop: 5,
+      marginBottom: 12,
+    }}>
+      Choose an auction you have already created.
+    </Text>
+
+    {auctionsLoading ? (
+      <ActivityIndicator color={COLORS.gold} />
+    ) : availableAuctions.length === 0 ? (
+      <Text style={{
+        color: COLORS.muted,
+        fontSize: 12,
+        paddingVertical: 12,
+      }}>
+        No active auctions found. Create an auction first using Nasara Auctions.
+      </Text>
+    ) : (
+      availableAuctions.map((auction) => {
+        const selected = selectedAuctionId === auction.id;
+
+        return (
+          <TouchableOpacity
+            key={auction.id}
+            onPress={() => setSelectedAuctionId(auction.id)}
+            style={{
+              padding: 12,
+              marginTop: 8,
+              borderRadius: 11,
+              borderWidth: 1,
+              borderColor: selected
+                ? COLORS.gold
+                : COLORS.border,
+              backgroundColor: selected
+                ? "#263044"
+                : COLORS.cardLight,
+            }}
+          >
+            <View style={{
+              flexDirection: "row",
+              alignItems: "center",
+            }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{
+                  color: COLORS.white,
+                  fontWeight: "800",
+                  fontSize: 13,
+                }}>
+                  {auction.title}
+                </Text>
+
+                <Text style={{
+                  color: COLORS.gold,
+                  fontSize: 12,
+                  marginTop: 5,
+                }}>
+                  Current bid: GHS{" "}
+                  {Number(
+                    auction.highest_bid ??
+                    auction.starting_price ??
+                    0
+                  ).toFixed(2)}
+                </Text>
+              </View>
+
+              <Ionicons
+                name={
+                  selected
+                    ? "radio-button-on"
+                    : "radio-button-off"
+                }
+                size={22}
+                color={selected ? COLORS.gold : COLORS.muted}
+              />
+            </View>
+          </TouchableOpacity>
+        );
+      })
+    )}
+
+    <Text style={{
+      color: COLORS.gold,
+      fontSize: 11,
+      fontWeight: "800",
+      marginTop: 12,
+    }}>
+      {selectedAuctionId ? "1 auction selected" : "No auction selected"}
+    </Text>
+  </View>
+)}
 {/* ====================================== */}
 {/* 🛍️ SELECT MARKETPLACE PRODUCTS */}
 {/* ====================================== */}
@@ -2475,7 +2725,9 @@ if (stream.live_type === "shopping" && savedProductIds.length > 0) {
   loading ||
   !title.trim() ||
   productsLoading ||
-  (liveType === "shopping" && selectedProductIds.length === 0)
+  auctionsLoading ||
+  (liveType === "shopping" && selectedProductIds.length === 0) ||
+  (liveType === "auction" && !selectedAuctionId)
     ? 0.6
     : 1,
             },
@@ -2485,7 +2737,9 @@ if (stream.live_type === "shopping" && savedProductIds.length > 0) {
   loading ||
   !title.trim() ||
   productsLoading ||
-  (liveType === "shopping" && selectedProductIds.length === 0)
+  auctionsLoading ||
+  (liveType === "shopping" && selectedProductIds.length === 0) ||
+  (liveType === "auction" && !selectedAuctionId)
 }
         >
           {loading ? (

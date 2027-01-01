@@ -401,17 +401,22 @@ export default function GoAuctionScreen() {
       // 💾 SAVE AUCTION TO SUPABASE
       // ==========================================
 
-      const { error } = await (supabase as any)
-        .from("auctions")
-        .insert({
-          seller_id: user.id,
-          title: title.trim(),
-          starting_price: price,
-          duration_minutes: auctionDuration,
-          status: "live",
-          image_url: imageUrl,
-          video_url: videoUrl,
-        });
+      const auctionEndsAt = new Date(
+  Date.now() + auctionDuration * 60 * 1000
+).toISOString();
+
+const { error } = await (supabase as any)
+  .from("auctions")
+  .insert({
+    seller_id: user.id,
+    title: title.trim(),
+    starting_price: price,
+    duration_minutes: auctionDuration,
+    status: "live",
+    ends_at: auctionEndsAt,
+    image_url: imageUrl,
+    video_url: videoUrl,
+  });
 
       if (error) {
         throw error;

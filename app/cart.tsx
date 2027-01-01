@@ -25,6 +25,8 @@ import { supabase } from "../lib/supabase";
 const CART_STORAGE_KEY = "NASARA_MARKETPLACE_CART";
 type CartItem = {
   id: string;
+  item_type?: "product" | "auction";
+  auction_id?: string;
   title: string;
   price: number;
   quantity: number;
@@ -84,7 +86,7 @@ export default function CartScreen() {
   // LOAD CART
   // ============================================================
 
-  const loadCart = useCallback(async () => {
+ const loadCart = useCallback(async () => {
   try {
     setLoading(true);
 
@@ -104,7 +106,6 @@ export default function CartScreen() {
       return;
     }
 
-    // Validate cart products.
     const validItems: CartItem[] = parsed.filter(
       (item: any) =>
         item &&
@@ -118,73 +119,175 @@ export default function CartScreen() {
       return;
     }
 
-    // Retrieve the real seller ID from the product record.
-    const { data: products, error: productsError } =
-      await (supabase as any)
-        .from("items_live")
-        .select("id,user_id, stock")
-        .in(
-          "id",
-          validItems.map((item) => item.id)
+    const { data: authData, error: authError } =
+      await supabase.auth.getUser();
+
+    if (authError || !authData.user) {
+      throw new Error("Please sign in to verify your cart.");
+    }
+
+    const userId = authData.user.id;
+
+    const productItems = validItems.filter(
+      (item) => item.item_type !== "auction"
+    );
+
+    const auctionItems = validItems.filter(
+      (item) => item.item_type === "auction"
+    );
+
+    const correctedCart: CartItem[] = [];
+
+    // ============================================================
+    // VERIFY NORMAL MARKETPLACE PRODUCTS
+    // ============================================================
+
+    if (productItems.length > 0) {
+      const { data: products, error: productsError } =
+        await (supabase as any)
+          .from("items_live")
+          .select("id,user_id,stock")
+          .in(
+            "id",
+            productItems.map((item) => item.id)
+          );
+
+      if (productsError) {
+        throw new Error(
+          `Could not verify product sellers: ${productsError.message}`
+        );
+      }
+
+      const productMap = new Map<string, any>();
+
+      (products || []).forEach((product: any) => {
+        productMap.set(String(product.id), product);
+      });
+
+      productItems.forEach((item) => {
+        const actualProduct = productMap.get(
+          String(item.id)
         );
 
-    if (productsError) {
-      throw new Error(
-        `Could not verify product sellers: ${productsError.message}`
-      );
+        if (!actualProduct?.user_id) {
+          throw new Error(
+            `Could not identify the seller of ${item.title}.`
+          );
+        }
+
+        const actualStock =
+          actualProduct.stock === null ||
+          actualProduct.stock === undefined
+            ? null
+            : Number(actualProduct.stock);
+
+        const safeQuantity =
+          actualStock === null
+            ? Number(item.quantity)
+            : Math.min(
+                Number(item.quantity),
+                Math.max(0, actualStock)
+              );
+
+        correctedCart.push({
+          ...item,
+          item_type: "product",
+          seller_id: String(actualProduct.user_id),
+          stock: actualStock,
+          quantity: safeQuantity,
+        });
+      });
     }
 
     // ============================================================
-// VERIFY SELLER AND REFRESH CURRENT PRODUCT STOCK
-// ============================================================
+    // VERIFY WON AUCTIONS
+    // ============================================================
 
-const productMap = new Map<string, any>();
+    if (auctionItems.length > 0) {
+      const auctionIds = auctionItems
+        .map((item) =>
+          String(
+            item.auction_id ||
+            item.id.replace("auction:", "")
+          )
+        );
 
-(products || []).forEach((product: any) => {
-  if (product.id) {
-    productMap.set(String(product.id), product);
-  }
-});
+      const { data: auctions, error: auctionsError } =
+        await (supabase as any)
+          .from("auctions")
+          .select(
+            "id,title,seller_id,status,winner_id,final_price,image_url"
+          )
+          .in("id", auctionIds);
 
-// Replace incorrect seller IDs and refresh stock.
-const correctedCart: CartItem[] = validItems.map(
-  (item) => {
-    const actualProduct = productMap.get(
-      String(item.id)
-    );
+      if (auctionsError) {
+        throw new Error(
+          `Could not verify auction items: ${auctionsError.message}`
+        );
+      }
 
-    if (!actualProduct?.user_id) {
-      throw new Error(
-        `Could not identify the seller of ${item.title}.`
+      const { data: acceptedBids, error: bidsError } =
+        await (supabase as any)
+          .from("auction_bids")
+          .select("auction_id,bidder_id,status")
+          .in("auction_id", auctionIds)
+          .eq("bidder_id", userId)
+          .eq("status", "accepted");
+
+      if (bidsError) {
+        throw new Error(
+          `Could not verify winning bids: ${bidsError.message}`
+        );
+      }
+
+      const auctionMap = new Map<string, any>();
+
+      (auctions || []).forEach((auction: any) => {
+        auctionMap.set(String(auction.id), auction);
+      });
+
+      const acceptedAuctionIds = new Set(
+        (acceptedBids || []).map(
+          (bid: any) => String(bid.auction_id)
+        )
       );
+
+      auctionItems.forEach((item) => {
+        const auctionId = String(
+          item.auction_id ||
+          item.id.replace("auction:", "")
+        );
+
+        const auction = auctionMap.get(auctionId);
+
+        // Only the recorded winning bidder can keep
+        // this auction item in their cart.
+        if (
+          !auction ||
+          auction.status !== "ended" ||
+          String(auction.winner_id) !== userId ||
+          !acceptedAuctionIds.has(auctionId) ||
+          !auction.seller_id ||
+          Number(auction.final_price) <= 0
+        ) {
+          return;
+        }
+
+        correctedCart.push({
+          id: `auction:${auctionId}`,
+          item_type: "auction",
+          auction_id: auctionId,
+          title: auction.title || item.title,
+          price: Number(auction.final_price),
+          quantity: 1,
+          stock: null,
+          image_url: auction.image_url || null,
+          seller_id: String(auction.seller_id),
+          category: "Won Auction",
+        });
+      });
     }
 
-    const actualStock =
-      actualProduct.stock === null ||
-      actualProduct.stock === undefined
-        ? null
-        : Number(actualProduct.stock);
-
-    // If stock is tracked, don't retain a quantity
-    // higher than the available inventory.
-    const safeQuantity =
-      actualStock === null
-        ? Number(item.quantity)
-        : Math.min(
-            Number(item.quantity),
-            Math.max(0, actualStock)
-          );
-
-    return {
-      ...item,
-      seller_id: String(actualProduct.user_id),
-      stock: actualStock,
-      quantity: safeQuantity,
-    };
-  }
-);
-
-    // Save verified seller IDs back into local cart storage.
     await AsyncStorage.setItem(
       CART_STORAGE_KEY,
       JSON.stringify(correctedCart)
@@ -193,12 +296,15 @@ const correctedCart: CartItem[] = validItems.map(
     setCartItems(correctedCart);
 
     console.log(
-      "NASARA CART VERIFIED OWNERS:",
+      "NASARA VERIFIED CART:",
       JSON.stringify(
         correctedCart.map((item) => ({
-          product_id: item.id,
-          product_title: item.title,
+          id: item.id,
+          item_type: item.item_type,
+          auction_id: item.auction_id,
+          title: item.title,
           seller_id: item.seller_id,
+          price: item.price,
         })),
         null,
         2
@@ -219,6 +325,7 @@ const correctedCart: CartItem[] = validItems.map(
     setLoading(false);
   }
 }, []);
+
 
   useEffect(() => {
     loadCart();
@@ -262,6 +369,13 @@ const changeQuantity = async (
   );
 
   if (!selectedItem) return;
+  if (selectedItem.item_type === "auction") {
+  showMessage(
+    "Auction Item",
+    "A winning auction item has a fixed quantity of 1."
+  );
+  return;
+}
 
   const currentQuantity = Number(selectedItem.quantity);
 
@@ -693,67 +807,80 @@ const handleCheckout = () => {
 
                         {/* QUANTITY CONTROLS */}
 
-                        <View style={styles.quantityRow}>
-                          <View style={styles.quantityControls}>
-                            <TouchableOpacity
-                              style={[
-                                styles.quantityButton,
-                                item.quantity <= 1 &&
-                                  styles.disabledQuantityButton,
-                              ]}
-                              disabled={item.quantity <= 1 || saving}
-                              onPress={() =>
-                                changeQuantity(item.id, -1)
-                              }
-                            >
-                              <Text style={styles.quantityButtonText}>
-                                −
-                              </Text>
-                            </TouchableOpacity>
+{item.item_type === "auction" ? (
+  <View style={{ marginTop: 10 }}>
+    <Text
+      style={{
+        color: GREEN,
+        fontSize: 11,
+        fontWeight: "900",
+      }}
+    >
+      🏆 Won Auction · Quantity: 1
+    </Text>
 
-                            <Text style={styles.quantityValue}>
-                              {item.quantity}
-                            </Text>
+    <TouchableOpacity
+      onPress={() => removeProduct(item.id)}
+      disabled={saving}
+      style={[styles.removeButton, { alignSelf: "flex-start" }]}
+    >
+      <Text style={styles.removeButtonText}>
+        Remove
+      </Text>
+    </TouchableOpacity>
+  </View>
+) : (
+  <View style={styles.quantityRow}>
+    <View style={styles.quantityControls}>
+      <TouchableOpacity
+        style={[
+          styles.quantityButton,
+          item.quantity <= 1 &&
+            styles.disabledQuantityButton,
+        ]}
+        disabled={item.quantity <= 1 || saving}
+        onPress={() => changeQuantity(item.id, -1)}
+      >
+        <Text style={styles.quantityButtonText}>−</Text>
+      </TouchableOpacity>
 
-                           <TouchableOpacity
-  style={[
-    styles.quantityButton,
-    item.stock !== null &&
-      item.stock !== undefined &&
-      item.quantity >= item.stock &&
-      styles.disabledQuantityButton,
-  ]}
-  disabled={
-    saving ||
-    (
-      item.stock !== null &&
-      item.stock !== undefined &&
-      item.quantity >= item.stock
-    )
-  }
-  onPress={() =>
-    changeQuantity(item.id, 1)
-  }
->
-  <Text style={styles.quantityButtonText}>
-    +
-  </Text>
-</TouchableOpacity>
-                             
-                          </View>
+      <Text style={styles.quantityValue}>
+        {item.quantity}
+      </Text>
 
-                          <TouchableOpacity
-                            onPress={() =>
-                              removeProduct(item.id)
-                            }
-                            disabled={saving}
-                            style={styles.removeButton}
-                          >
-                            <Text style={styles.removeButtonText}>
-                              Remove
-                            </Text>
-                          </TouchableOpacity>
-                        </View>
+      <TouchableOpacity
+        style={[
+          styles.quantityButton,
+          item.stock !== null &&
+            item.stock !== undefined &&
+            item.quantity >= item.stock &&
+            styles.disabledQuantityButton,
+        ]}
+        disabled={
+          saving ||
+          (
+            item.stock !== null &&
+            item.stock !== undefined &&
+            item.quantity >= item.stock
+          )
+        }
+        onPress={() => changeQuantity(item.id, 1)}
+      >
+        <Text style={styles.quantityButtonText}>+</Text>
+      </TouchableOpacity>
+    </View>
+
+    <TouchableOpacity
+      onPress={() => removeProduct(item.id)}
+      disabled={saving}
+      style={styles.removeButton}
+    >
+      <Text style={styles.removeButtonText}>
+        Remove
+      </Text>
+    </TouchableOpacity>
+  </View>
+)}
                       </View>
                     </View>
                   </View>
