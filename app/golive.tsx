@@ -81,6 +81,16 @@ type AuctionOption = {
   duration_minutes: number | null;
 };
 
+type HostAuctionBid = {
+  id: string;
+  auction_id: string;
+  bidder_id: string;
+  bidder_name?: string;
+  bid_amount: number;
+  status: "pending" | "accepted" | "rejected";
+  created_at: string;
+};
+
 type RoomConfig = {
   streamId: string;
   token: string;
@@ -186,7 +196,17 @@ const [pinningProduct, setPinningProduct] = useState(false);
   const [newMessage, setNewMessage] = useState("");
   const [sending, setSending] = useState(false);
   const [expandedVideo, setExpandedVideo] = useState(false);
+// ==========================================
+// 🔨 HOST LIVE AUCTION STATES
+// ==========================================
 
+const [hostAuction, setHostAuction] = useState<any>(null);
+
+const [hostAuctionBids, setHostAuctionBids] =
+  useState<HostAuctionBid[]>([]);
+
+const [hostAuctionTimeLeft, setHostAuctionTimeLeft] =
+  useState(0);
   // ==========================================
   // 🎤 GUEST SPEAKER STATES
   // ==========================================
@@ -964,6 +984,164 @@ const addProductsToLive = async () => {
     };
   }, [activeLiveId, loadMessages]);
 
+// ==========================================
+// 🔨 HOST AUCTION DATA + REALTIME BIDS
+// 🔨 AUTOMATIC UPDATES + BIDDER NAMES
+// ==========================================
+
+useEffect(() => {
+  if (
+    !activeLiveId ||
+    liveType !== "auction" ||
+    !selectedAuctionId
+  ) {
+    setHostAuction(null);
+    setHostAuctionBids([]);
+    setHostAuctionTimeLeft(0);
+    return;
+  }
+
+  let mounted = true;
+
+  const loadHostAuction = async () => {
+    const { data, error } = await (supabase as any)
+      .from("auctions")
+      .select("*")
+      .eq("id", selectedAuctionId)
+      .single();
+
+    if (!mounted) return;
+
+    if (error) {
+      console.warn("Host auction load:", error.message);
+      return;
+    }
+
+    if (data) {
+      setHostAuction(data);
+    }
+  };
+
+  const loadHostAuctionBids = async () => {
+    const { data, error } = await (supabase as any)
+      .from("auction_bids")
+      .select("*")
+      .eq("auction_id", selectedAuctionId)
+      .order("created_at", { ascending: false });
+
+    if (!mounted) return;
+
+    if (error) {
+      console.warn("Host auction bids:", error.message);
+      return;
+    }
+
+    const bids = data || [];
+
+    // Get unique bidder IDs
+    const bidderIds = [
+      ...new Set(
+        bids
+          .map((bid: any) => bid.bidder_id)
+          .filter(Boolean)
+      ),
+    ];
+
+    let profileMap: Record<string, string> = {};
+
+    // Fetch only public display-name fields
+    if (bidderIds.length > 0) {
+      const { data: profiles, error: profileError } =
+        await (supabase as any)
+          .from("profiles")
+          .select("id, full_name, username")
+          .in("id", bidderIds);
+
+      if (profileError) {
+        console.warn(
+          "Bidder profile lookup:",
+          profileError.message
+        );
+      }
+
+      (profiles || []).forEach((profile: any) => {
+        profileMap[profile.id] =
+          profile.full_name?.trim() ||
+          profile.username?.trim() ||
+          "Nasara buyer";
+      });
+    }
+
+    if (!mounted) return;
+
+    const bidsWithNames = bids.map((bid: any) => ({
+      ...bid,
+      bidder_name:
+        profileMap[bid.bidder_id] || "Nasara buyer",
+    }));
+
+    setHostAuctionBids(bidsWithNames);
+  };
+
+  const refreshAuction = async () => {
+    await Promise.all([
+      loadHostAuction(),
+      loadHostAuctionBids(),
+    ]);
+  };
+
+  // Initial data load
+  void refreshAuction();
+
+  // Realtime subscription
+  const channel = supabase
+    .channel(`nasara-host-auction-${selectedAuctionId}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "auction_bids",
+        filter: `auction_id=eq.${selectedAuctionId}`,
+      },
+      () => {
+        if (!mounted) return;
+        void refreshAuction();
+      }
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "auctions",
+        filter: `id=eq.${selectedAuctionId}`,
+      },
+      () => {
+        if (!mounted) return;
+        void loadHostAuction();
+      }
+    )
+    .subscribe((status, error) => {
+      console.log("Host auction Realtime:", status);
+
+      if (error) {
+        console.warn(
+          "Host auction Realtime error:",
+          error
+        );
+      }
+
+      if (status === "SUBSCRIBED" && mounted) {
+        void refreshAuction();
+      }
+    });
+
+  return () => {
+    mounted = false;
+    void supabase.removeChannel(channel);
+  };
+}, [activeLiveId, liveType, selectedAuctionId]);
   // 🟡 ==================================================
   // 🟡 SEND LIVE CHAT MESSAGE — BROADCASTER
   // 🟡 ==================================================
@@ -1647,6 +1825,228 @@ if (liveType === "auction" && !selectedAuctionId) {
               </Text>
             </View>
           )}
+
+          {/* ========================================== */}
+{/* 🔨 HOST LIVE AUCTION PANEL */}
+{/* ========================================== */}
+
+{liveType === "auction" && (
+  <View
+    style={{
+      backgroundColor: COLORS.card,
+      borderWidth: 1,
+      borderColor: COLORS.gold,
+      borderRadius: 16,
+      padding: 15,
+      marginBottom: 20,
+    }}
+  >
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        marginBottom: 13,
+      }}
+    >
+      <Ionicons
+        name="hammer"
+        size={22}
+        color={COLORS.gold}
+      />
+
+      <Text
+        style={{
+          color: COLORS.gold,
+          fontSize: 15,
+          fontWeight: "900",
+          marginLeft: 9,
+          flex: 1,
+        }}
+      >
+        LIVE AUCTION CONTROL
+      </Text>
+
+      <View
+        style={{
+          backgroundColor: "#183B2B",
+          paddingHorizontal: 9,
+          paddingVertical: 5,
+          borderRadius: 8,
+        }}
+      >
+        <Text
+          style={{
+            color: "#65D99A",
+            fontSize: 10,
+            fontWeight: "900",
+          }}
+        >
+          LIVE BIDS
+        </Text>
+      </View>
+    </View>
+
+    <Text
+      style={{
+        color: COLORS.white,
+        fontSize: 16,
+        fontWeight: "900",
+      }}
+    >
+      {hostAuction?.title || activeTitle}
+    </Text>
+
+    <View
+      style={{
+        backgroundColor: COLORS.cardLight,
+        borderRadius: 12,
+        padding: 13,
+        marginTop: 13,
+      }}
+    >
+      <Text
+        style={{
+          color: COLORS.muted,
+          fontSize: 11,
+          fontWeight: "700",
+        }}
+      >
+        HIGHEST BID
+      </Text>
+
+      <Text
+        style={{
+          color: COLORS.gold,
+          fontSize: 25,
+          fontWeight: "900",
+          marginTop: 5,
+        }}
+      >
+        GH₵{" "}
+        {Math.max(
+          Number(hostAuction?.highest_bid || 0),
+          ...hostAuctionBids
+            .filter((bid) => bid.status !== "rejected")
+            .map((bid) => Number(bid.bid_amount || 0)),
+          Number(hostAuction?.starting_price || 0)
+        ).toFixed(2)}
+      </Text>
+
+      <Text
+        style={{
+          color: COLORS.muted,
+          fontSize: 11,
+          marginTop: 5,
+        }}
+      >
+        {hostAuctionBids.filter(
+          (bid) => bid.status === "pending"
+        ).length} pending bid(s)
+      </Text>
+    </View>
+
+    <Text
+      style={{
+        color: COLORS.white,
+        fontSize: 13,
+        fontWeight: "900",
+        marginTop: 17,
+        marginBottom: 8,
+      }}
+    >
+      Recent bids
+    </Text>
+
+    {hostAuctionBids.length === 0 ? (
+      <Text
+        style={{
+          color: COLORS.muted,
+          fontSize: 12,
+          paddingVertical: 15,
+          textAlign: "center",
+        }}
+      >
+        Waiting for buyers to place their first bids...
+      </Text>
+    ) : (
+      hostAuctionBids.slice(0, 8).map((bid) => (
+        <View
+          key={bid.id}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingVertical: 10,
+            borderTopWidth: 1,
+            borderTopColor: COLORS.border,
+          }}
+        >
+          <View style={{ flex: 1 }}>
+            <Text
+              style={{
+                color: COLORS.white,
+                fontSize: 12,
+                fontWeight: "800",
+              }}
+            >
+             Buyer: {bid.bidder_name || "Nasara buyer"}...
+            </Text>
+
+            <Text
+              style={{
+                color: COLORS.muted,
+                fontSize: 10,
+                marginTop: 4,
+              }}
+            >
+              {new Date(bid.created_at).toLocaleString()}
+            </Text>
+          </View>
+
+          <View style={{ alignItems: "flex-end" }}>
+            <Text
+              style={{
+                color: COLORS.gold,
+                fontSize: 14,
+                fontWeight: "900",
+              }}
+            >
+              GH₵ {Number(bid.bid_amount).toFixed(2)}
+            </Text>
+
+            <Text
+              style={{
+                color:
+                  bid.status === "accepted"
+                    ? COLORS.green
+                    : bid.status === "rejected"
+                    ? COLORS.red
+                    : COLORS.muted,
+                fontSize: 10,
+                fontWeight: "800",
+                marginTop: 3,
+              }}
+            >
+              {bid.status.toUpperCase()}
+            </Text>
+          </View>
+        </View>
+      ))
+    )}
+
+    <Text
+      style={{
+        color: COLORS.muted,
+        fontSize: 10,
+        marginTop: 12,
+        lineHeight: 16,
+      }}
+    >
+      Bids update automatically while you broadcast. Manage
+      winning bids through your auction management screen.
+    </Text>
+  </View>
+)}
 
           {/* ====================================== */}
           {/* 🎤 PENDING SPEAKER REQUESTS */}

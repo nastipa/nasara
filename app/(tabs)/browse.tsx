@@ -718,7 +718,8 @@ const loadLiveStreams = async () => {
           created_at
         `)
         .eq("status", "active")
-        .order("created_at", { ascending: false })
+.eq("is_auction_listing", false)
+.order("created_at", { ascending: false })
         .limit(PAGE_SIZE);
 
       if (!reset && lastCursor.current) {
@@ -1130,6 +1131,7 @@ discount_expires_at,
   user_id,
   seller_phone,
   is_negotiable
+  is_auction_listing
 )
       `)
       .eq("status", "approved")
@@ -1148,7 +1150,7 @@ discount_expires_at,
       .map((p: any) => {
         const item = p.items_live;
 
-        if (!item) return null;
+        if (!item || item.is_auction_listing === true) return null;
 
         const images =
           Array.isArray(item.image_urls) &&
@@ -1207,6 +1209,7 @@ is_negotiable: Boolean(item.is_negotiable),
       .select("*")
       .eq("is_boosted", true)
       .gt("boosted_until", today)
+      .eq("is_auction_listing", false)
       .order("created_at", { ascending: false })
       .limit(20);
 

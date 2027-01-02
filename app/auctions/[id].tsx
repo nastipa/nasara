@@ -38,9 +38,11 @@ type Bid = {
   id: string;
   auction_id: string;
   bidder_id: string;
+  bidder_name?: string;
   bid_amount: number;
   status: "pending" | "accepted" | "rejected";
   commission?: number;
+  created_at?: string;
 };
 
 /* ================= MAIN SCREEN ================= */
@@ -107,27 +109,67 @@ export default function AuctionRoomScreen() {
     loadUser();
   }, []);
 
-  /* ================= LOAD BIDS ================= */
+  /* ================= LOAD BIDS + BIDDER NAMES ================= */
 
-  const loadBids = useCallback(async () => {
-    if (!id || typeof id !== "string") return;
+const loadBids = useCallback(async () => {
+  if (!id || typeof id !== "string") return;
 
-    const { data, error } = await supabase
-      .from("auction_bids")
-      .select("*")
-      .eq("auction_id", id)
-      .order("bid_amount", { ascending: false })
-      .order("created_at", { ascending: true });
+  const { data, error } = await (supabase as any)
+    .from("auction_bids")
+    .select("*")
+    .eq("auction_id", id)
+    .order("bid_amount", { ascending: false })
+    .order("created_at", { ascending: true });
 
-    if (error) {
-      console.log("Auction bids error:", error.message);
-      return;
+  if (error) {
+    console.log("Auction bids error:", error.message);
+    return;
+  }
+
+  const bidRows = data || [];
+
+  // Collect unique bidder IDs
+  const bidderIds = [
+    ...new Set(
+      bidRows
+        .map((bid: any) => bid.bidder_id)
+        .filter(Boolean)
+    ),
+  ];
+
+  let profileMap: Record<string, string> = {};
+
+  // Fetch only the public display-name fields
+  if (bidderIds.length > 0) {
+    const { data: profiles, error: profileError } =
+      await (supabase as any)
+        .from("profiles")
+        .select("id, full_name, username")
+        .in("id", bidderIds);
+
+    if (profileError) {
+      console.log(
+        "Bidder profile lookup error:",
+        profileError.message
+      );
     }
 
-    if (data) {
-      setBids(data as Bid[]);
-    }
-  }, [id]);
+    (profiles || []).forEach((profile: any) => {
+      profileMap[profile.id] =
+        profile.full_name?.trim() ||
+        profile.username?.trim() ||
+        "Nasara buyer";
+    });
+  }
+
+  const bidsWithNames: Bid[] = bidRows.map((bid: any) => ({
+    ...bid,
+    bidder_name:
+      profileMap[bid.bidder_id] || "Nasara buyer",
+  }));
+
+  setBids(bidsWithNames);
+}, [id]);
 
   /* ================= EXPIRE AUCTION ================= */
 
@@ -248,45 +290,83 @@ export default function AuctionRoomScreen() {
 
   /* ================= INITIAL LOAD + REALTIME ================= */
 
-  useEffect(() => {
-    if (!id || typeof id !== "string") return;
+useEffect(() => {
+  if (!id || typeof id !== "string") return;
 
-    loadRoom();
-    loadBids();
+  let mounted = true;
 
-    const channel = supabase
-      .channel(`auction-${id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "auction_bids",
-          filter: `auction_id=eq.${id}`,
-        },
-        () => {
-          loadBids();
-        }
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "auctions",
-          filter: `id=eq.${id}`,
-        },
-        () => {
-          loadRoom();
-          loadBids();
-        }
-      )
-      .subscribe();
+  const refreshAuctionData = async () => {
+    if (!mounted) return;
 
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [id, loadRoom, loadBids]);
+    await Promise.all([
+      loadRoom(),
+      loadBids(),
+    ]);
+  };
+
+  // Initial load
+  void refreshAuctionData();
+
+  const channel = supabase
+    .channel(`auction-viewer-${id}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "auction_bids",
+        filter: `auction_id=eq.${id}`,
+      },
+      (payload) => {
+        if (!mounted) return;
+
+        console.log(
+          "Auction bid Realtime event:",
+          payload.eventType
+        );
+
+        // Reload bids and bidder names
+        void loadBids();
+
+        // Also refresh the auction's highest-bid information
+        void loadRoom();
+      }
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "auctions",
+        filter: `id=eq.${id}`,
+      },
+      () => {
+        if (!mounted) return;
+
+        void loadRoom();
+        void loadBids();
+      }
+    )
+    .subscribe((status, error) => {
+      console.log("Viewer auction Realtime:", status);
+
+      if (error) {
+        console.log(
+          "Viewer auction Realtime error:",
+          error
+        );
+      }
+
+      if (status === "SUBSCRIBED" && mounted) {
+        void refreshAuctionData();
+      }
+    });
+
+  return () => {
+    mounted = false;
+    void supabase.removeChannel(channel);
+  };
+}, [id, loadRoom, loadBids]);
 
   /* ================= BID INFORMATION ================= */
 
@@ -981,9 +1061,24 @@ export default function AuctionRoomScreen() {
                       : "white",
                   }}
                 >
-                  <Text style={{ fontWeight: "bold" }}>
-                    GH₵ {item.bid_amount}
-                  </Text>
+                  <Text
+  style={{
+    fontWeight: "bold",
+    fontSize: 15,
+  }}
+>
+  {item.bidder_name || "Nasara buyer"}
+</Text>
+
+<Text
+  style={{
+    fontWeight: "900",
+    fontSize: 17,
+    marginTop: 5,
+  }}
+>
+  GH₵ {Number(item.bid_amount).toFixed(2)}
+</Text>
 
                   {isHighestPending && (
                     <Text
