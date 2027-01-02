@@ -431,7 +431,7 @@ const { error } = await (supabase as any)
         "Your auction is now live. Buyers can join and place their bids."
       );
 
-      router.replace("/browse");
+      router.replace("/auctions");
     } catch (error: any) {
       console.error("Auction creation error:", error);
 

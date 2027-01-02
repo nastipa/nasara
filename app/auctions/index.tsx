@@ -6,7 +6,7 @@ import {
   ScrollView,
   Text,
   TouchableOpacity,
-  View
+  View,
 } from "react-native";
 import { supabase } from "../../lib/supabase";
 
@@ -15,11 +15,31 @@ export default function AuctionsScreen() {
 
   const [auctions, setAuctions] = useState<any[]>([]);
   const [wonAuctions, setWonAuctions] = useState<any[]>([]);
+  const [sellerAuctions, setSellerAuctions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   // ==================================================
-  // LOAD LIVE AUCTIONS AND THE SIGNED-IN USER'S WINS
+  // CHECK WHEN AN AUCTION SHOULD HAVE EXPIRED
+  // ==================================================
+
+  const getAuctionEndTime = (auction: any) => {
+    if (auction.ends_at) {
+      return new Date(auction.ends_at).getTime();
+    }
+
+    if (auction.created_at && auction.duration_minutes) {
+      return (
+        new Date(auction.created_at).getTime() +
+        Number(auction.duration_minutes) * 60 * 1000
+      );
+    }
+
+    return 0;
+  };
+
+  // ==================================================
+  // LOAD AUCTIONS
   // ==================================================
 
   const loadAuctions = useCallback(async () => {
@@ -31,7 +51,9 @@ export default function AuctionsScreen() {
 
       if (userError) throw userError;
 
-      // 1. Load active auctions.
+      // 1. Public live auctions.
+      // Expired auctions must not appear as active bidding opportunities.
+
       const { data: liveData, error: liveError } = await supabase
         .from("auctions")
         .select("*")
@@ -43,8 +65,24 @@ export default function AuctionsScreen() {
 
       setAuctions(liveData || []);
 
-      // 2. Load auctions won by this user.
       if (user) {
+        // 2. Load the seller's own live and awaiting-decision auctions.
+        // IMPORTANT: No ends_at filter here.
+        // This allows sellers to recover expired auctions after login.
+
+        const { data: sellerData, error: sellerError } = await supabase
+          .from("auctions")
+          .select("*")
+          .eq("seller_id", user.id)
+          .in("status", ["live", "awaiting_seller_decision"])
+          .order("created_at", { ascending: false });
+
+        if (sellerError) throw sellerError;
+
+        setSellerAuctions(sellerData || []);
+
+        // 3. Load auctions won by this user.
+
         const { data: wonData, error: wonError } = await supabase
           .from("auctions")
           .select("*")
@@ -56,6 +94,7 @@ export default function AuctionsScreen() {
 
         setWonAuctions(wonData || []);
       } else {
+        setSellerAuctions([]);
         setWonAuctions([]);
       }
     } catch (error: any) {
@@ -73,7 +112,10 @@ export default function AuctionsScreen() {
     const initialize = async () => {
       setLoading(true);
       await loadAuctions();
-      if (mounted) setLoading(false);
+
+      if (mounted) {
+        setLoading(false);
+      }
     };
 
     initialize();
@@ -93,6 +135,54 @@ export default function AuctionsScreen() {
   }, [loadAuctions]);
 
   // ==================================================
+  // REALTIME AUCTION UPDATES
+  // ==================================================
+
+  useEffect(() => {
+    const channel = supabase
+      .channel("nasara-live-auction-updates")
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "auctions",
+        },
+        () => {
+          loadAuctions();
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "auction_bids",
+        },
+        () => {
+          loadAuctions();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [loadAuctions]);
+
+  // ==================================================
+  // AUTOMATIC AUCTION LIST REFRESH
+  // ==================================================
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      loadAuctions();
+    }, 30000);
+
+    return () => clearInterval(interval);
+  }, [loadAuctions]);
+
+  // ==================================================
   // REFRESH
   // ==================================================
 
@@ -101,6 +191,27 @@ export default function AuctionsScreen() {
     await loadAuctions();
     setRefreshing(false);
   };
+
+  // ==================================================
+  // SELLER AUCTIONS REQUIRING ACTION
+  // ==================================================
+
+  const sellerDecisionAuctions = sellerAuctions.filter((item) => {
+    if (item.status === "awaiting_seller_decision") {
+      return true;
+    }
+
+    // Also show expired auctions still marked "live".
+    // Opening the auction triggers nasara_finalize_auction.
+
+    if (item.status === "live") {
+      const endTime = getAuctionEndTime(item);
+
+      return !endTime || endTime <= Date.now();
+    }
+
+    return false;
+  });
 
   // ==================================================
   // LOADING
@@ -232,6 +343,112 @@ export default function AuctionsScreen() {
                 }}
               >
                 Tap to view your auction and continue to checkout →
+              </Text>
+            </TouchableOpacity>
+          ))
+        )}
+      </View>
+
+      {/* SELLER DECISIONS */}
+
+      <View style={{ marginBottom: 25 }}>
+        <Text
+          style={{
+            fontSize: 21,
+            fontWeight: "900",
+            color: "#101D38",
+          }}
+        >
+          🔔 My Auctions — Seller Decisions
+        </Text>
+
+        <Text
+          style={{
+            fontSize: 12,
+            color: "#758096",
+            marginTop: 5,
+          }}
+        >
+          Review expired auctions and accept or decline the highest bid.
+        </Text>
+
+        {sellerDecisionAuctions.length === 0 ? (
+          <View
+            style={{
+              backgroundColor: "#FFFFFF",
+              padding: 16,
+              borderRadius: 12,
+              marginTop: 12,
+              borderWidth: 1,
+              borderColor: "#E5E9F0",
+            }}
+          >
+            <Text style={{ color: "#758096", fontSize: 13 }}>
+              You have no auctions waiting for a seller decision.
+            </Text>
+          </View>
+        ) : (
+          sellerDecisionAuctions.map((item) => (
+            <TouchableOpacity
+              key={String(item.id)}
+              onPress={() => router.push(`/auctions/${item.id}`)}
+              activeOpacity={0.85}
+              style={{
+                backgroundColor: "#FFFFFF",
+                padding: 16,
+                marginTop: 12,
+                borderRadius: 13,
+                borderWidth: 1,
+                borderColor: "#D9AD55",
+              }}
+            >
+              <Text
+                style={{
+                  color: "#C2410C",
+                  fontSize: 11,
+                  fontWeight: "900",
+                }}
+              >
+                {item.status === "awaiting_seller_decision"
+                  ? "⏳ AWAITING YOUR DECISION"
+                  : "⏳ COUNTDOWN EXPIRED — OPEN TO REVIEW"}
+              </Text>
+
+              <Text
+                style={{
+                  fontSize: 16,
+                  fontWeight: "900",
+                  color: "#101D38",
+                  marginTop: 7,
+                }}
+              >
+                {item.title}
+              </Text>
+
+              <Text style={{ marginTop: 7, color: "#758096" }}>
+                Starting Price: GH₵{" "}
+                {Number(item.starting_price || 0).toFixed(2)}
+              </Text>
+
+              <Text
+                style={{
+                  marginTop: 9,
+                  color: "#16834A",
+                  fontWeight: "900",
+                }}
+              >
+                Highest Bid: GH₵{" "}
+                {Number(item.highest_bid || 0).toFixed(2)}
+              </Text>
+
+              <Text
+                style={{
+                  marginTop: 9,
+                  color: "#D9AD55",
+                  fontWeight: "900",
+                }}
+              >
+                Open Auction to Accept or Decline →
               </Text>
             </TouchableOpacity>
           ))

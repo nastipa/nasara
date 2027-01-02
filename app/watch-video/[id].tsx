@@ -82,6 +82,17 @@ const [checkoutLoading, setCheckoutLoading] = useState(false);
 const [orderSubmitting, setOrderSubmitting] = useState(false);
 const [copyingSeller, setCopyingSeller] = useState<string | null>(null);
 
+// ================= LIVE AUCTION STATE =================
+
+const [liveAuction, setLiveAuction] = useState<any>(null);
+const [liveAuctionBids, setLiveAuctionBids] = useState<any[]>([]);
+const [liveAuctionBidAmount, setLiveAuctionBidAmount] = useState("");
+const [liveAuctionUserId, setLiveAuctionUserId] = useState("");
+const [liveAuctionTimeLeft, setLiveAuctionTimeLeft] = useState(0);
+const [liveAuctionSubmitting, setLiveAuctionSubmitting] = useState(false);
+
+const auctionExpiryInProgress = useRef(false);
+
   const [expandedVideo, setExpandedVideo] = useState(false);
 
   // ==================================================
@@ -121,6 +132,15 @@ const [copyingSeller, setCopyingSeller] = useState<string | null>(null);
       Alert.alert(title, message || "");
     }
   };
+
+  useEffect(() => {
+  const loadAuctionUser = async () => {
+    const { data } = await supabase.auth.getUser();
+    setLiveAuctionUserId(data.user?.id || "");
+  };
+
+  void loadAuctionUser();
+}, []);
 
   // ==================================================
 // 🛒 LOAD NASARA MARKETPLACE CART
@@ -328,6 +348,179 @@ const loadCartItems = async () => {
     }
   };
 
+  // ================= LIVE AUCTION DATA + REALTIME =================
+
+useEffect(() => {
+  const auctionId = live?.auction_id;
+
+  if (
+    live?.live_type !== "auction" ||
+    !auctionId
+  ) {
+    setLiveAuction(null);
+    setLiveAuctionBids([]);
+    setLiveAuctionTimeLeft(0);
+    return;
+  }
+
+  let mounted = true;
+
+  const loadAuctionData = async () => {
+    const { data, error } = await (supabase as any)
+      .from("auctions")
+      .select("*")
+      .eq("id", auctionId)
+      .single();
+
+    if (!mounted) return;
+
+    if (error || !data) {
+      console.log("Live auction load error:", error?.message);
+      return;
+    }
+
+    setLiveAuction(data);
+  };
+
+  const loadAuctionBids = async () => {
+    const { data, error } = await (supabase as any)
+      .from("auction_bids")
+      .select("*")
+      .eq("auction_id", auctionId)
+      .order("bid_amount", { ascending: false })
+      .order("created_at", { ascending: true });
+
+    if (!mounted) return;
+
+    if (error) {
+      console.log("Live auction bids error:", error.message);
+      return;
+    }
+
+    setLiveAuctionBids(data || []);
+  };
+
+  void loadAuctionData();
+  void loadAuctionBids();
+
+  const channel = supabase
+    .channel(`live-auction-${auctionId}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "auctions",
+        filter: `id=eq.${auctionId}`,
+      },
+      () => {
+        void loadAuctionData();
+      }
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "auction_bids",
+        filter: `auction_id=eq.${auctionId}`,
+      },
+      () => {
+        void loadAuctionData();
+        void loadAuctionBids();
+      }
+    )
+    .subscribe();
+
+  return () => {
+    mounted = false;
+    void supabase.removeChannel(channel);
+  };
+}, [live?.auction_id, live?.live_type]);
+
+// ================= LIVE AUCTION COUNTDOWN =================
+
+useEffect(() => {
+  if (!liveAuction || liveAuction.status !== "live") {
+    setLiveAuctionTimeLeft(0);
+    return;
+  }
+
+  const getEndTime = () => {
+    if (liveAuction.ends_at) {
+      return new Date(liveAuction.ends_at).getTime();
+    }
+
+    if (
+      liveAuction.created_at &&
+      liveAuction.duration_minutes
+    ) {
+      return (
+        new Date(liveAuction.created_at).getTime() +
+        Number(liveAuction.duration_minutes) * 60 * 1000
+      );
+    }
+
+    return 0;
+  };
+
+  const updateCountdown = async () => {
+    const endTime = getEndTime();
+
+    const remaining = endTime
+      ? Math.max(0, Math.ceil((endTime - Date.now()) / 1000))
+      : 0;
+
+    setLiveAuctionTimeLeft(remaining);
+
+    if (
+      remaining <= 0 &&
+      !auctionExpiryInProgress.current
+    ) {
+      auctionExpiryInProgress.current = true;
+
+      try {
+        const { error } = await (supabase as any).rpc(
+          "nasara_finalize_auction",
+          {
+            p_auction_id: liveAuction.id,
+          }
+        );
+
+        if (error) throw error;
+
+        const { data } = await (supabase as any)
+          .from("auctions")
+          .select("*")
+          .eq("id", liveAuction.id)
+          .single();
+
+        if (data) setLiveAuction(data);
+      } catch (error: any) {
+        console.log(
+          "Live auction expiry error:",
+          error?.message
+        );
+      } finally {
+        auctionExpiryInProgress.current = false;
+      }
+    }
+  };
+
+  void updateCountdown();
+
+  const timer = setInterval(() => {
+    void updateCountdown();
+  }, 1000);
+
+  return () => clearInterval(timer);
+}, [
+  liveAuction?.id,
+  liveAuction?.status,
+  liveAuction?.ends_at,
+  liveAuction?.created_at,
+  liveAuction?.duration_minutes,
+]);
   // ==================================================
   // 🛍️ SELECT A LIVE PRODUCT
   // ==================================================
@@ -1507,6 +1700,182 @@ useEffect(() => {
     setCameraEnabled((previous) => !previous);
   };
 
+  // ================= PLACE LIVE AUCTION BID =================
+
+const placeLiveAuctionBid = async () => {
+  if (!liveAuction || !liveAuctionUserId) {
+    showMessage(
+      "Login Required",
+      "Please sign in to place a bid."
+    );
+    return;
+  }
+
+  if (liveAuction.seller_id === liveAuctionUserId) {
+    showMessage(
+      "Not Allowed",
+      "You cannot bid on your own auction."
+    );
+    return;
+  }
+
+  if (
+    liveAuction.status !== "live" ||
+    liveAuctionTimeLeft <= 0
+  ) {
+    showMessage(
+      "Bidding Closed",
+      "This auction is no longer accepting bids."
+    );
+    return;
+  }
+
+  const validBids = liveAuctionBids.filter(
+    (bid: any) =>
+      bid.status === "pending" ||
+      bid.status === "accepted"
+  );
+
+  const highestBid =
+    validBids.length > 0
+      ? Math.max(
+          ...validBids.map((bid: any) =>
+            Number(bid.bid_amount)
+          )
+        )
+      : Number(
+          liveAuction.highest_bid ||
+          liveAuction.starting_price ||
+          0
+        );
+
+  const minimumBid = highestBid + 10;
+  const numericAmount = Number(liveAuctionBidAmount);
+
+  if (
+    !Number.isFinite(numericAmount) ||
+    numericAmount < minimumBid
+  ) {
+    showMessage(
+      "Bid Too Low",
+      `Minimum bid is GH₵ ${minimumBid.toFixed(2)}.`
+    );
+    return;
+  }
+
+  if (liveAuctionSubmitting) return;
+
+  setLiveAuctionSubmitting(true);
+
+  try {
+    // Verify the latest auction state before submitting.
+    const { data: currentAuction, error: checkError } =
+      await (supabase as any)
+        .from("auctions")
+        .select("status, ends_at, created_at, duration_minutes")
+        .eq("id", liveAuction.id)
+        .single();
+
+    if (checkError || !currentAuction) {
+      throw new Error("Could not verify auction status.");
+    }
+
+    let endTime = 0;
+
+    if (currentAuction.ends_at) {
+      endTime = new Date(currentAuction.ends_at).getTime();
+    } else if (
+      currentAuction.created_at &&
+      currentAuction.duration_minutes
+    ) {
+      endTime =
+        new Date(currentAuction.created_at).getTime() +
+        Number(currentAuction.duration_minutes) * 60 * 1000;
+    }
+
+    if (
+      currentAuction.status !== "live" ||
+      !endTime ||
+      endTime <= Date.now()
+    ) {
+      setLiveAuctionTimeLeft(0);
+
+      const { error: expiryError } = await (supabase as any).rpc(
+        "nasara_finalize_auction",
+        {
+          p_auction_id: liveAuction.id,
+        }
+      );
+
+      if (expiryError) {
+        console.log("Auction finalization:", expiryError.message);
+      }
+
+      const { data: refreshedAuction } = await (supabase as any)
+        .from("auctions")
+        .select("*")
+        .eq("id", liveAuction.id)
+        .single();
+
+      if (refreshedAuction) {
+        setLiveAuction(refreshedAuction);
+      }
+
+      throw new Error(
+        "The auction countdown has expired. No more bids are allowed."
+      );
+    }
+
+    const { error } = await (supabase as any).rpc(
+      "nasara_place_auction_bid",
+      {
+        p_auction_id: liveAuction.id,
+        p_bid_amount: numericAmount,
+      }
+    );
+
+    if (error) throw error;
+
+    setLiveAuctionBidAmount("");
+
+    const [{ data: refreshedBids }, { data: refreshedAuction }] =
+      await Promise.all([
+        (supabase as any)
+          .from("auction_bids")
+          .select("*")
+          .eq("auction_id", liveAuction.id)
+          .order("bid_amount", { ascending: false })
+          .order("created_at", { ascending: true }),
+
+        (supabase as any)
+          .from("auctions")
+          .select("*")
+          .eq("id", liveAuction.id)
+          .single(),
+      ]);
+
+    if (refreshedBids) {
+      setLiveAuctionBids(refreshedBids);
+    }
+
+    if (refreshedAuction) {
+      setLiveAuction(refreshedAuction);
+    }
+
+    showMessage(
+      "Bid Submitted",
+      "Your bid has been placed successfully."
+    );
+  } catch (error: any) {
+    showMessage(
+      "Bid Failed",
+      error?.message || "Could not submit your bid."
+    );
+  } finally {
+    setLiveAuctionSubmitting(false);
+  }
+};
+
   // ==================================================
   // ⏳ LOADING SCREEN
   // ==================================================
@@ -1775,6 +2144,337 @@ marginTop: expandedVideo ? 0 : 12,
     </View>
   );
 
+  // ================= LIVE AUCTION PANEL =================
+
+const renderLiveAuctionPanel = () => {
+  if (live?.live_type !== "auction" || !liveAuction) {
+    return null;
+  }
+
+  const validBids = liveAuctionBids.filter(
+    (bid: any) =>
+      bid.status === "pending" ||
+      bid.status === "accepted"
+  );
+
+  const highestBid =
+    validBids.length > 0
+      ? Math.max(
+          ...validBids.map((bid: any) =>
+            Number(bid.bid_amount)
+          )
+        )
+      : Number(
+          liveAuction.highest_bid ||
+          liveAuction.starting_price ||
+          0
+        );
+
+  const isSeller =
+    liveAuction.seller_id === liveAuctionUserId;
+
+  const isActive =
+    liveAuction.status === "live" &&
+    liveAuctionTimeLeft > 0;
+
+  const minutes = Math.floor(liveAuctionTimeLeft / 60);
+  const seconds = liveAuctionTimeLeft % 60;
+
+  const awaitingDecision =
+    liveAuction.status === "awaiting_seller_decision";
+
+  return (
+    <View
+      style={{
+        marginTop: 18,
+        padding: 16,
+        backgroundColor: NAVY_LIGHT,
+        borderRadius: 18,
+        borderWidth: 1,
+        borderColor: "rgba(232,184,74,0.55)",
+      }}
+    >
+      <View
+        style={{
+          flexDirection: "row",
+          justifyContent: "space-between",
+          alignItems: "center",
+        }}
+      >
+        <Text
+          style={{
+            color: GOLD,
+            fontSize: 16,
+            fontWeight: "900",
+          }}
+        >
+          🔨 LIVE AUCTION
+        </Text>
+
+        <View
+          style={{
+            backgroundColor: isActive ? "#991B1B" : "#475569",
+            paddingHorizontal: 10,
+            paddingVertical: 6,
+            borderRadius: 9,
+          }}
+        >
+          <Text
+            style={{
+              color: WHITE,
+              fontSize: 10,
+              fontWeight: "900",
+            }}
+          >
+            {isActive ? "● BIDDING OPEN" : "BIDDING CLOSED"}
+          </Text>
+        </View>
+      </View>
+
+      <Text
+        style={{
+          color: WHITE,
+          fontSize: 17,
+          fontWeight: "900",
+          marginTop: 13,
+        }}
+      >
+        {liveAuction.title}
+      </Text>
+
+      <View
+        style={{
+          backgroundColor: "#07111F",
+          borderRadius: 14,
+          padding: 14,
+          marginTop: 13,
+        }}
+      >
+        <Text
+          style={{
+            color: MUTED,
+            fontSize: 11,
+            fontWeight: "700",
+          }}
+        >
+          CURRENT HIGHEST BID
+        </Text>
+
+        <Text
+          style={{
+            color: GOLD,
+            fontSize: 29,
+            fontWeight: "900",
+            marginTop: 5,
+          }}
+        >
+          {formatPrice(highestBid)}
+        </Text>
+
+        <View
+          style={{
+            flexDirection: "row",
+            justifyContent: "space-between",
+            marginTop: 12,
+          }}
+        >
+          <Text style={{ color: MUTED, fontSize: 11 }}>
+            Starting: {formatPrice(liveAuction.starting_price || 0)}
+          </Text>
+
+          <Text style={{ color: "#93C5FD", fontSize: 11, fontWeight: "800" }}>
+            Next bid: {formatPrice(highestBid + 10)}
+          </Text>
+        </View>
+      </View>
+
+      {isActive ? (
+        <View
+          style={{
+            backgroundColor: "#3B1118",
+            padding: 12,
+            borderRadius: 11,
+            marginTop: 12,
+            alignItems: "center",
+          }}
+        >
+          <Text style={{ color: WHITE, fontSize: 11, fontWeight: "800" }}>
+            AUCTION COUNTDOWN
+          </Text>
+
+          <Text
+            style={{
+              color: "#FCA5A5",
+              fontSize: 25,
+              fontWeight: "900",
+              marginTop: 3,
+            }}
+          >
+            {minutes}:{seconds < 10 ? `0${seconds}` : seconds}
+          </Text>
+        </View>
+      ) : awaitingDecision ? (
+        <View
+          style={{
+            backgroundColor: "#422006",
+            padding: 12,
+            borderRadius: 11,
+            marginTop: 12,
+          }}
+        >
+          <Text style={{ color: "#FDE68A", fontWeight: "900" }}>
+            ⏳ Awaiting Seller Decision
+          </Text>
+          <Text style={{ color: "#FDE68A", fontSize: 11, marginTop: 5 }}>
+            Bidding has closed. The seller can still accept or decline the highest pending bid.
+          </Text>
+        </View>
+      ) : (
+        <View
+          style={{
+            backgroundColor: "#3B1118",
+            padding: 12,
+            borderRadius: 11,
+            marginTop: 12,
+          }}
+        >
+          <Text style={{ color: "#FCA5A5", fontWeight: "900" }}>
+            ⛔ AUCTION ENDED
+          </Text>
+        </View>
+      )}
+
+      {!isSeller && isActive && (
+        <View style={{ marginTop: 14 }}>
+          <Text
+            style={{
+              color: WHITE,
+              fontWeight: "800",
+              fontSize: 12,
+              marginBottom: 7,
+            }}
+          >
+            ENTER YOUR BID (GH₵)
+          </Text>
+
+          <TextInput
+            value={liveAuctionBidAmount}
+            onChangeText={setLiveAuctionBidAmount}
+            keyboardType="numeric"
+            editable={!liveAuctionSubmitting}
+            placeholder={`Minimum GH₵ ${highestBid + 10}`}
+            placeholderTextColor="#94A3B8"
+            style={{
+              backgroundColor: WHITE,
+              borderRadius: 11,
+              padding: 14,
+              color: NAVY,
+              fontSize: 15,
+              fontWeight: "800",
+            }}
+          />
+
+          <TouchableOpacity
+            onPress={() => void placeLiveAuctionBid()}
+            disabled={liveAuctionSubmitting}
+            activeOpacity={0.85}
+            style={{
+              backgroundColor: GOLD,
+              padding: 15,
+              borderRadius: 11,
+              alignItems: "center",
+              marginTop: 10,
+              opacity: liveAuctionSubmitting ? 0.6 : 1,
+            }}
+          >
+            <Text
+              style={{
+                color: NAVY,
+                fontSize: 13,
+                fontWeight: "900",
+              }}
+            >
+              {liveAuctionSubmitting
+                ? "SUBMITTING BID..."
+                : "🔨 PLACE BID"}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {isSeller && (
+        <Text
+          style={{
+            color: GOLD,
+            fontSize: 11,
+            fontWeight: "800",
+            marginTop: 13,
+            textAlign: "center",
+          }}
+        >
+          You are hosting this auction. You cannot bid on your own auction.
+        </Text>
+      )}
+
+      <View style={{ marginTop: 17 }}>
+        <Text
+          style={{
+            color: WHITE,
+            fontWeight: "900",
+            fontSize: 13,
+            marginBottom: 9,
+          }}
+        >
+          LIVE BIDS ({liveAuctionBids.length})
+        </Text>
+
+        {liveAuctionBids.length === 0 ? (
+          <Text style={{ color: MUTED, fontSize: 12 }}>
+            No bids yet. Be the first to bid!
+          </Text>
+        ) : (
+          liveAuctionBids.slice(0, 5).map((bid: any) => (
+            <View
+              key={bid.id}
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                alignItems: "center",
+                paddingVertical: 9,
+                borderBottomWidth: 1,
+                borderBottomColor: "rgba(255,255,255,0.1)",
+              }}
+            >
+              <Text style={{ color: WHITE, fontWeight: "800" }}>
+                {formatPrice(bid.bid_amount)}
+              </Text>
+
+              <Text
+                style={{
+                  color:
+                    bid.status === "accepted"
+                      ? "#86EFAC"
+                      : bid.status === "rejected"
+                        ? "#FCA5A5"
+                        : GOLD,
+                  fontSize: 10,
+                  fontWeight: "900",
+                }}
+              >
+                {bid.status === "accepted"
+                  ? "🏆 ACCEPTED"
+                  : bid.status === "rejected"
+                    ? "REJECTED"
+                    : "PENDING"}
+              </Text>
+            </View>
+          ))
+        )}
+      </View>
+    </View>
+  );
+};
+
   return (
     <View
       style={{
@@ -1949,7 +2649,7 @@ marginTop: expandedVideo ? 0 : 12,
 
           {/* Expanded buy button */}
 
-          {product && (
+         {live?.live_type !== "auction" && product && (
             <TouchableOpacity
              onPress={addToCart}
 disabled={
@@ -1993,7 +2693,7 @@ disabled={
     🛍️ EXPANDED LIVE PRODUCT PINS
 ========================================= */}
 
-{liveProducts.length > 0 && (
+{live?.live_type !== "auction" && liveProducts.length > 0 && (
   <View
   style={{
     position: "absolute",
@@ -2149,7 +2849,8 @@ disabled={
     </Text>
   </TouchableOpacity>
 )}
-          {renderLiveComments()}
+         {renderLiveComments()}
+{renderLiveAuctionPanel()}
         </View>
       ) : (
         <ScrollView
@@ -2426,11 +3127,15 @@ disabled={
          {/* COMMENTS BELOW VIDEO — DO NOT COVER SELLER */}
 
 {renderLiveComments()}
+{renderLiveAuctionPanel()}
+
+
           {/* ==================================================
               🛍️ LIVE PRODUCT SELECTION
           ================================================== */}
 
-          <View style={{ marginTop: 20 }}>
+         {live?.live_type !== "auction" && (
+  <View style={{ marginTop: 20 }}>
             <View
               style={{
                 flexDirection: "row",
@@ -2622,12 +3327,13 @@ disabled={
               </View>
             )}
           </View>
+         )}
 
           {/* ==================================================
               🛒 SELECTED PRODUCT DETAILS
           ================================================== */}
 
-          {product && (
+          {live?.live_type !== "auction" && product && (
             <View
               style={{
                 flexDirection: "row",

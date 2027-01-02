@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { VideoView, useVideoPlayer } from "expo-video";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   FlatList,
@@ -23,6 +23,8 @@ type AuctionRoom = {
   seller_id: string;
   status: string;
   starting_price?: number;
+  highest_bid?: number | null;
+  highest_bidder?: string | null;
   duration_minutes?: number;
   created_at?: string;
   ends_at?: string | null;
@@ -52,8 +54,9 @@ export default function AuctionRoomScreen() {
   const [bidAmount, setBidAmount] = useState("");
   const [userId, setUserId] = useState("");
   const [timeLeft, setTimeLeft] = useState(0);
-  const [auctionEnded, setAuctionEnded] = useState(false);
   const [processingBid, setProcessingBid] = useState(false);
+
+  const expiryInProgress = useRef(false);
 
   /* ================= MESSAGE HELPER ================= */
 
@@ -72,7 +75,6 @@ export default function AuctionRoomScreen() {
       return new Date(auction.ends_at).getTime();
     }
 
-    // Backward compatibility for older auctions.
     if (auction.created_at && auction.duration_minutes) {
       return (
         new Date(auction.created_at).getTime() +
@@ -114,7 +116,8 @@ export default function AuctionRoomScreen() {
       .from("auction_bids")
       .select("*")
       .eq("auction_id", id)
-      .order("bid_amount", { ascending: false });
+      .order("bid_amount", { ascending: false })
+      .order("created_at", { ascending: true });
 
     if (error) {
       console.log("Auction bids error:", error.message);
@@ -129,24 +132,46 @@ export default function AuctionRoomScreen() {
   /* ================= EXPIRE AUCTION ================= */
 
   const expireAuction = useCallback(async (auctionId: string) => {
-    const { error } = await (supabase as any)
-      .from("auctions")
-      .update({ status: "ended" })
-      .eq("id", auctionId)
-      .eq("status", "live");
+    if (expiryInProgress.current) return;
 
-    if (error) {
-      console.log("Auction expiry update error:", error.message);
+    expiryInProgress.current = true;
+
+    try {
+      // This stops bidding but does NOT automatically select a winner.
+      const { data, error } = await (supabase as any).rpc(
+        "nasara_finalize_auction",
+        {
+          p_auction_id: auctionId,
+        }
+      );
+
+      if (error) throw error;
+
+      const newStatus = data?.status;
+
+      setTimeLeft(0);
+
+      if (
+        newStatus === "awaiting_seller_decision" ||
+        newStatus === "ended"
+      ) {
+        setRoom((previous) =>
+          previous
+            ? {
+                ...previous,
+                status: newStatus,
+              }
+            : previous
+        );
+      }
+
+      await loadBids();
+    } catch (error: any) {
+      console.log("Auction expiry error:", error?.message);
+    } finally {
+      expiryInProgress.current = false;
     }
-
-    setAuctionEnded(true);
-
-    setRoom((previous) =>
-      previous
-        ? { ...previous, status: "ended" }
-        : previous
-    );
-  }, []);
+  }, [loadBids]);
 
   /* ================= LOAD ROOM ================= */
 
@@ -165,28 +190,26 @@ export default function AuctionRoomScreen() {
     }
 
     const auction = data as AuctionRoom;
+
+    setRoom(auction);
+
+    if (auction.status !== "live") {
+      setTimeLeft(0);
+      return;
+    }
+
     const endTime = getAuctionEndTime(auction);
+
     const remaining = Math.max(
       0,
       Math.ceil((endTime - Date.now()) / 1000)
     );
 
-    setRoom(auction);
-
-    if (auction.status !== "live") {
-      setAuctionEnded(true);
-      setTimeLeft(0);
-      return;
-    }
+    setTimeLeft(remaining);
 
     if (!endTime || remaining <= 0) {
       await expireAuction(auction.id);
-      setTimeLeft(0);
-      return;
     }
-
-    setAuctionEnded(false);
-    setTimeLeft(remaining);
   }, [id, expireAuction]);
 
   /* ================= COUNTDOWN ================= */
@@ -196,6 +219,7 @@ export default function AuctionRoomScreen() {
 
     const updateCountdown = () => {
       const endTime = getAuctionEndTime(room);
+
       const remaining = Math.max(
         0,
         Math.ceil((endTime - Date.now()) / 1000)
@@ -266,10 +290,26 @@ export default function AuctionRoomScreen() {
 
   /* ================= BID INFORMATION ================= */
 
+  const pendingBids = bids
+    .filter((bid) => bid.status === "pending")
+    .sort((a, b) => {
+      if (Number(b.bid_amount) !== Number(a.bid_amount)) {
+        return Number(b.bid_amount) - Number(a.bid_amount);
+      }
+
+      return 0;
+    });
+
+  const highestPendingBid = pendingBids[0] || null;
+
+  const validBids = bids.filter(
+    (bid) => bid.status === "pending" || bid.status === "accepted"
+  );
+
   const highestBid =
-    bids.length > 0
-      ? Number(bids[0].bid_amount)
-      : Number(room?.starting_price || 0);
+    validBids.length > 0
+      ? Math.max(...validBids.map((bid) => Number(bid.bid_amount)))
+      : Number(room?.highest_bid || room?.starting_price || 0);
 
   const isBidAccepted = bids.some(
     (bid) => bid.status === "accepted"
@@ -280,8 +320,13 @@ export default function AuctionRoomScreen() {
   const isActive =
     !!room &&
     room.status === "live" &&
-    !auctionEnded &&
     getAuctionEndTime(room) > Date.now();
+
+  const canSellerDecide =
+    !!room &&
+    isSeller &&
+    (room.status === "live" ||
+      room.status === "awaiting_seller_decision");
 
   /* ================= PLACE BID ================= */
 
@@ -292,17 +337,26 @@ export default function AuctionRoomScreen() {
     }
 
     if (!isActive) {
-      showAlert("Auction Ended", "This auction is no longer accepting bids.");
+      showAlert(
+        "Bidding Closed",
+        "This auction is no longer accepting bids."
+      );
       return;
     }
 
     if (isBidAccepted) {
-      showAlert("Auction Completed", "A winning bid has already been accepted.");
+      showAlert(
+        "Auction Completed",
+        "A winning bid has already been accepted."
+      );
       return;
     }
 
     if (isSeller) {
-      showAlert("Not Allowed", "You cannot bid on your own auction.");
+      showAlert(
+        "Not Allowed",
+        "You cannot bid on your own auction."
+      );
       return;
     }
 
@@ -323,7 +377,7 @@ export default function AuctionRoomScreen() {
     setProcessingBid(true);
 
     try {
-      // Recheck auction status and expiry before inserting.
+      // Verify the latest auction state.
       const { data: currentAuction, error: checkError } =
         await (supabase as any)
           .from("auctions")
@@ -335,7 +389,9 @@ export default function AuctionRoomScreen() {
         throw new Error("Could not verify auction status.");
       }
 
-      const currentEndTime = getAuctionEndTime(currentAuction);
+      const currentEndTime = getAuctionEndTime(
+        currentAuction as AuctionRoom
+      );
 
       if (
         currentAuction.status !== "live" ||
@@ -343,24 +399,34 @@ export default function AuctionRoomScreen() {
         currentEndTime <= Date.now()
       ) {
         await expireAuction(room.id);
-        showAlert("Auction Ended", "This auction is no longer accepting bids.");
+
+        showAlert(
+          "Bidding Closed",
+          "The auction countdown has expired. No more bids are allowed."
+        );
+
         return;
       }
 
       const { error } = await (supabase as any).rpc(
-  "nasara_place_auction_bid",
-  {
-    p_auction_id: room.id,
-    p_bid_amount: numericAmount,
-  }
-);
+        "nasara_place_auction_bid",
+        {
+          p_auction_id: room.id,
+          p_bid_amount: numericAmount,
+        }
+      );
 
-if (error) throw error;
+      if (error) throw error;
 
       setBidAmount("");
-      await loadBids();
 
-      showAlert("Bid Submitted", "Your bid has been placed successfully.");
+      await loadBids();
+      await loadRoom();
+
+      showAlert(
+        "Bid Submitted",
+        "Your bid has been placed successfully."
+      );
     } catch (error: any) {
       showAlert(
         "Bid Failed",
@@ -371,172 +437,299 @@ if (error) throw error;
     }
   };
 
-  /* ================= ACCEPT BID ================= */
+  /* ================= ACCEPT HIGHEST BID ================= */
 
-const acceptBid = async (bidId: string) => {
-  if (!room || processingBid) return;
+  const acceptBid = async (bidId: string) => {
+    if (!room || processingBid) return;
 
-  if (!isSeller) {
-    showAlert("Not Allowed", "Only the seller can accept a bid.");
-    return;
-  }
-
-  if (!isActive) {
-    showAlert("Auction Ended", "This auction has already ended.");
-    return;
-  }
-
-  if (isBidAccepted) {
-    showAlert("Auction Completed", "A winning bid has already been accepted.");
-    return;
-  }
-
-  setProcessingBid(true);
-
-  try {
-    const { data, error } = await (supabase as any).rpc(
-      "nasara_accept_auction_winning_bid",
-      {
-        p_auction_id: room.id,
-        p_bid_id: bidId,
-      }
-    );
-
-    if (error) throw error;
-
-    if (!data?.success) {
-      throw new Error("The winning bid could not be accepted.");
-    }
-
-    setAuctionEnded(true);
-    setTimeLeft(0);
-
-    setRoom((previous) =>
-      previous
-        ? {
-            ...previous,
-            status: "ended",
-            winner_id: data.winner_id,
-            final_price: data.final_price,
-          }
-        : previous
-    );
-
-    // Reload the actual database records.
-    await loadBids();
-    await loadRoom();
-
-    showAlert(
-      "Bid Accepted! 🎉",
-     ` Winning bid: GH₵ ${Number(data.final_price).toFixed(2)}\n\nThe winner can now proceed to checkout through Nasara.`
-    );
-  } catch (error: any) {
-    console.log("Accept bid error:", error);
-
-    showAlert(
-      "Acceptance Failed",
-      error?.message || "Could not accept this bid."
-    );
-
-    await loadBids();
-    await loadRoom();
-  } finally {
-    setProcessingBid(false);
-  }
-};
-
-/* ================= ADD WON AUCTION TO CART ================= */
-
-const addWonAuctionToCart = async () => {
-  if (!room || !userId) {
-    showAlert("Login Required", "Please sign in.");
-    return;
-  }
-
-  // Only the recorded winner can add this auction.
-  if (
-    room.status !== "ended" ||
-    room.winner_id !== userId ||
-    !isBidAccepted
-  ) {
-    showAlert(
-      "Not Eligible",
-      "Only the winning bidder can add this auction to cart."
-    );
-    return;
-  }
-
-  try {
-    const storageKey = "NASARA_MARKETPLACE_CART";
-
-    const savedCart = await AsyncStorage.getItem(storageKey);
-    const cart = savedCart ? JSON.parse(savedCart) : [];
-
-    if (!Array.isArray(cart)) {
-      throw new Error("Your shopping cart data is invalid.");
-    }
-
-    const auctionCartId = `auction:${room.id}`;
-
-    // Prevent duplicate auction items.
-    const alreadyAdded = cart.some(
-      (item: any) =>
-        item.id === auctionCartId ||
-        item.auction_id === room.id
-    );
-
-    if (alreadyAdded) {
+    if (!isSeller) {
       showAlert(
-        "Already Added",
-        "This auction item is already in your cart."
+        "Not Allowed",
+        "Only the seller can accept a bid."
       );
-
-      router.push("/cart");
       return;
     }
 
-    const auctionItem = {
-      id: auctionCartId,
-      item_type: "auction",
-      auction_id: room.id,
-      title: room.title,
-      price: Number(room.final_price),
-      quantity: 1,
-      stock: null,
-      image_url: room.image_url || null,
-      seller_id: room.seller_id,
-      category: "Won Auction",
-    };
-
-    if (
-      !Number.isFinite(auctionItem.price) ||
-      auctionItem.price <= 0
-    ) {
-      throw new Error("The auction final price is invalid.");
+    if (!canSellerDecide) {
+      showAlert(
+        "Auction Closed",
+        "This auction has already received a final decision."
+      );
+      return;
     }
 
-    cart.push(auctionItem);
+    if (isBidAccepted) {
+      showAlert(
+        "Auction Completed",
+        "A winning bid has already been accepted."
+      );
+      return;
+    }
 
-    await AsyncStorage.setItem(
-      storageKey,
-      JSON.stringify(cart)
+    setProcessingBid(true);
+
+    try {
+      const { data, error } = await (supabase as any).rpc(
+        "nasara_accept_auction_winning_bid",
+        {
+          p_auction_id: room.id,
+          p_bid_id: bidId,
+        }
+      );
+
+      if (error) throw error;
+
+      if (!data?.success) {
+        throw new Error(
+          "The winning bid could not be accepted."
+        );
+      }
+
+      setTimeLeft(0);
+
+      setRoom((previous) =>
+        previous
+          ? {
+              ...previous,
+              status: "ended",
+              winner_id: data.winner_id,
+              highest_bidder: data.winner_id,
+              highest_bid: data.final_price,
+              final_price: data.final_price,
+            }
+          : previous
+      );
+
+      await loadBids();
+      await loadRoom();
+
+      showAlert(
+        "Bid Accepted! 🎉",
+        `Winning bid: GH₵ ${Number(data.final_price).toFixed(2)}\n\nThe winner can now proceed to checkout through Nasara.`
+      );
+    } catch (error: any) {
+      console.log("Accept bid error:", error);
+
+      showAlert(
+        "Acceptance Failed",
+        error?.message || "Could not accept this bid."
+      );
+
+      await loadBids();
+      await loadRoom();
+    } finally {
+      setProcessingBid(false);
+    }
+  };
+
+  /* ================= DECLINE AUCTION ================= */
+
+  const declineBid = async () => {
+    if (!room || processingBid) return;
+
+    if (!isSeller || !canSellerDecide) {
+      showAlert(
+        "Not Allowed",
+        "Only the seller can make this decision."
+      );
+      return;
+    }
+
+    if (!highestPendingBid) {
+      showAlert(
+        "No Pending Bids",
+        "There are no pending bids to decline."
+      );
+      return;
+    }
+
+    const performDecline = async () => {
+      setProcessingBid(true);
+
+      try {
+        const { data, error } = await (supabase as any).rpc(
+          "nasara_decline_auction_bid",
+          {
+            p_auction_id: room.id,
+          }
+        );
+
+        if (error) throw error;
+
+        if (!data?.success) {
+          throw new Error("Could not decline this auction.");
+        }
+
+        setTimeLeft(0);
+
+        setRoom((previous) =>
+          previous
+            ? {
+                ...previous,
+                status: "ended",
+                winner_id: null,
+                final_price: null,
+              }
+            : previous
+        );
+
+        await loadBids();
+        await loadRoom();
+
+        showAlert(
+          "Auction Closed",
+          "You declined the pending bids. This auction has ended without a winner."
+        );
+      } catch (error: any) {
+        console.log("Decline auction error:", error);
+
+        showAlert(
+          "Decline Failed",
+          error?.message || "Could not decline this auction."
+        );
+
+        await loadBids();
+        await loadRoom();
+      } finally {
+        setProcessingBid(false);
+      }
+    };
+
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      if (window.confirm(
+        "Are you sure you want to decline the pending bids and close this auction without a winner?"
+      )) {
+        await performDecline();
+      }
+
+      return;
+    }
+
+    Alert.alert(
+      "Decline Auction?",
+      "This will reject the pending bids and close the auction without a winner.",
+      [
+        {
+          text: "Cancel",
+          style: "cancel",
+        },
+        {
+          text: "Decline Auction",
+          style: "destructive",
+          onPress: performDecline,
+        },
+      ]
     );
+  };
 
-    showAlert(
-      "Added to Cart! 🛒",
-      `${room.title} has been added to your shopping cart.`
-    );
+  /* ================= ADD WON AUCTION TO CART ================= */
 
-    router.push("/cart");
-  } catch (error: any) {
-    console.log("Auction cart error:", error);
+  const addWonAuctionToCart = async () => {
+    if (!room || !userId) {
+      showAlert("Login Required", "Please sign in.");
+      return;
+    }
 
-    showAlert(
-      "Cart Error",
-      error?.message || "Could not add auction to cart."
-    );
-  }
-};
+    if (
+      room.status !== "ended" ||
+      room.winner_id !== userId
+    ) {
+      showAlert(
+        "Not Eligible",
+        "Only the winning bidder can purchase this auction."
+      );
+      return;
+    }
+
+    if (processingBid) return;
+
+    setProcessingBid(true);
+
+    try {
+      const { data: productId, error } = await (supabase as any).rpc(
+        "nasara_convert_won_auction_to_product",
+        {
+          p_auction_id: room.id,
+        }
+      );
+
+      if (error) throw error;
+
+      if (!productId) {
+        throw new Error(
+          "Could not create the marketplace product for this auction."
+        );
+      }
+
+      const storageKey = "NASARA_MARKETPLACE_CART";
+
+      const savedCart = await AsyncStorage.getItem(storageKey);
+      const cart = savedCart ? JSON.parse(savedCart) : [];
+
+      if (!Array.isArray(cart)) {
+        throw new Error("Your shopping cart data is invalid.");
+      }
+
+      const productCartId = String(productId);
+
+      const alreadyAdded = cart.some(
+        (item: any) => String(item.id) === productCartId
+      );
+
+      if (alreadyAdded) {
+        showAlert(
+          "Already Added",
+          "Your won auction is already in the shopping cart."
+        );
+
+        router.push("/cart");
+        return;
+      }
+
+      const auctionProduct = {
+        id: productCartId,
+        title: room.title,
+        price: Number(room.final_price),
+        quantity: 1,
+        stock: 1,
+        image_url: room.image_url || null,
+        seller_id: room.seller_id,
+        category: "Auction Win",
+      };
+
+      if (
+        !Number.isFinite(auctionProduct.price) ||
+        auctionProduct.price <= 0
+      ) {
+        throw new Error("The auction final price is invalid.");
+      }
+
+      cart.push(auctionProduct);
+
+      await AsyncStorage.setItem(
+        storageKey,
+        JSON.stringify(cart)
+      );
+
+      showAlert(
+        "Added to Cart! 🛒",
+        `${room.title} has been added to your marketplace cart at GH₵ ${auctionProduct.price.toFixed(2)}.`
+      );
+
+      router.push("/cart");
+    } catch (error: any) {
+      console.log("Auction conversion/cart error:", error);
+
+      showAlert(
+        "Cart Error",
+        error?.message ||
+          "Could not add your won auction to the shopping cart."
+      );
+    } finally {
+      setProcessingBid(false);
+    }
+  };
+
   /* ================= LOADING ================= */
 
   if (!room) {
@@ -551,6 +744,9 @@ const addWonAuctionToCart = async () => {
 
   const minutes = Math.floor(timeLeft / 60);
   const seconds = timeLeft % 60;
+
+  const awaitingDecision =
+    room.status === "awaiting_seller_decision";
 
   return (
     <>
@@ -576,10 +772,35 @@ const addWonAuctionToCart = async () => {
         </Text>
 
         {isActive ? (
-          <Text style={{ marginTop: 6, color: "red", fontWeight: "bold" }}>
+          <Text
+            style={{
+              marginTop: 6,
+              color: "red",
+              fontWeight: "bold",
+            }}
+          >
             ⏳ {minutes}:{seconds < 10 ? `0${seconds}` : seconds}
           </Text>
-        ) : (
+        ) : awaitingDecision ? (
+          <View
+            style={{
+              marginTop: 12,
+              padding: 12,
+              backgroundColor: "#FFF7ED",
+              borderRadius: 10,
+              borderWidth: 1,
+              borderColor: "#FDBA74",
+            }}
+          >
+            <Text style={{ color: "#9A3412", fontWeight: "bold" }}>
+              ⏳ Bidding Closed — Awaiting Seller Decision
+            </Text>
+
+            <Text style={{ color: "#9A3412", marginTop: 5 }}>
+              No more bids can be placed. The seller can still accept or decline the highest bid.
+            </Text>
+          </View>
+        ) : room.status === "ended" ? (
           <Text
             style={{
               marginTop: 8,
@@ -588,6 +809,16 @@ const addWonAuctionToCart = async () => {
             }}
           >
             ⛔ Auction Ended
+          </Text>
+        ) : (
+          <Text
+            style={{
+              marginTop: 8,
+              color: "#D97706",
+              fontWeight: "bold",
+            }}
+          >
+            ⏳ Closing bidding...
           </Text>
         )}
 
@@ -657,134 +888,193 @@ const addWonAuctionToCart = async () => {
             </TouchableOpacity>
           </View>
         )}
+
         {/* ================= WINNER AUCTION CHECKOUT ================= */}
 
-{room.status === "ended" &&
-  room.winner_id === userId &&
-  isBidAccepted && (
-    <View
-      style={{
-        backgroundColor: "#F0FDF4",
-        borderWidth: 1,
-        borderColor: "#86EFAC",
-        borderRadius: 14,
-        padding: 16,
-        marginTop: 20,
-      }}
-    >
-      <Text
-        style={{
-          color: "#166534",
-          fontSize: 16,
-          fontWeight: "900",
-        }}
-      >
-        🏆 Congratulations! You won!
-      </Text>
-
-      <Text
-        style={{
-          color: "#166534",
-          marginTop: 8,
-          fontSize: 14,
-        }}
-      >
-        Winning price: GH₵{" "}
-        {Number(room.final_price || 0).toFixed(2)}
-      </Text>
-
-      <TouchableOpacity
-        onPress={addWonAuctionToCart}
-        style={{
-          backgroundColor: "#16834A",
-          padding: 15,
-          borderRadius: 10,
-          marginTop: 14,
-        }}
-      >
-        <Text
-          style={{
-            color: "white",
-            textAlign: "center",
-            fontWeight: "900",
-            fontSize: 14,
-          }}
-        >
-          🛒 ADD AUCTION TO CART
-        </Text>
-      </TouchableOpacity>
-    </View>
-  )}
-        <Text style={{ marginTop: 25, fontWeight: "bold" }}>
-          Live Bids
-        </Text>
-
-        <FlatList
-          data={bids}
-          keyExtractor={(bid) => bid.id}
-          scrollEnabled={false}
-          renderItem={({ item, index }) => (
+        {room.status === "ended" &&
+          room.winner_id === userId &&
+          isBidAccepted && (
             <View
               style={{
-                padding: 14,
-                borderWidth: 2,
-                borderColor: index === 0 ? "gold" : "#eee",
-                borderRadius: 12,
-                marginBottom: 10,
-                backgroundColor: index === 0 ? "#fff8dc" : "white",
+                backgroundColor: "#F0FDF4",
+                borderWidth: 1,
+                borderColor: "#86EFAC",
+                borderRadius: 14,
+                padding: 16,
+                marginTop: 20,
               }}
             >
-              <Text style={{ fontWeight: "bold" }}>
-                GH₵ {item.bid_amount}
+              <Text
+                style={{
+                  color: "#166534",
+                  fontSize: 16,
+                  fontWeight: "900",
+                }}
+              >
+                🏆 Congratulations! You won!
               </Text>
 
-              {index === 0 && item.status === "pending" && (
-                <Text style={{ color: "green", fontWeight: "bold" }}>
-                  🏆 Leading
+              <Text
+                style={{
+                  color: "#166534",
+                  marginTop: 8,
+                  fontSize: 14,
+                }}
+              >
+                Winning price: GH₵{" "}
+                {Number(room.final_price || 0).toFixed(2)}
+              </Text>
+
+              <TouchableOpacity
+                onPress={addWonAuctionToCart}
+                disabled={processingBid}
+                style={{
+                  backgroundColor: "#16834A",
+                  padding: 15,
+                  borderRadius: 10,
+                  marginTop: 14,
+                }}
+              >
+                <Text
+                  style={{
+                    color: "white",
+                    textAlign: "center",
+                    fontWeight: "900",
+                    fontSize: 14,
+                  }}
+                >
+                  🛒 ADD AUCTION TO CART
                 </Text>
-              )}
-
-             <Text
-  style={{
-    marginTop: 5,
-    fontWeight: "bold",
-    color:
-      item.status === "accepted"
-        ? "green"
-        : item.status === "rejected"
-        ? "#dc2626"
-        : "#d97706",
-  }}
->
-  {item.status === "accepted"
-    ? "🏆 ACCEPTED — WINNER"
-    : item.status === "rejected"
-    ? "❌ REJECTED"
-    : "⏳ PENDING"}
-</Text>
-
-              {isSeller &&
-                index === 0 &&
-                item.status === "pending" &&
-                isActive && (
-                  <TouchableOpacity
-                    onPress={() => acceptBid(item.id)}
-                    disabled={processingBid}
-                    style={{
-                      backgroundColor: processingBid ? "#777" : "green",
-                      padding: 10,
-                      borderRadius: 8,
-                      marginTop: 8,
-                    }}
-                  >
-                    <Text style={{ color: "white", textAlign: "center" }}>
-                      {processingBid ? "Processing..." : "Accept Highest Bid"}
-                    </Text>
-                  </TouchableOpacity>
-                )}
+              </TouchableOpacity>
             </View>
           )}
-        />
+
+        {/* ================= LIVE BIDS ================= */}
+
+        <Text style={{ marginTop: 25, fontWeight: "bold" }}>
+          {awaitingDecision ? "Final Bids" : "Live Bids"}
+        </Text>
+
+        {bids.length === 0 ? (
+          <Text style={{ color: "#777", marginTop: 12 }}>
+            No bids have been placed yet.
+          </Text>
+        ) : (
+          <FlatList
+            data={bids}
+            keyExtractor={(bid) => bid.id}
+            scrollEnabled={false}
+            renderItem={({ item }) => {
+              const isHighestPending =
+                highestPendingBid?.id === item.id;
+
+              return (
+                <View
+                  style={{
+                    padding: 14,
+                    borderWidth: 2,
+                    borderColor: isHighestPending ? "gold" : "#eee",
+                    borderRadius: 12,
+                    marginBottom: 10,
+                    backgroundColor: isHighestPending
+                      ? "#fff8dc"
+                      : "white",
+                  }}
+                >
+                  <Text style={{ fontWeight: "bold" }}>
+                    GH₵ {item.bid_amount}
+                  </Text>
+
+                  {isHighestPending && (
+                    <Text
+                      style={{
+                        color: "green",
+                        fontWeight: "bold",
+                      }}
+                    >
+                      🏆 Leading
+                    </Text>
+                  )}
+
+                  <Text
+                    style={{
+                      marginTop: 5,
+                      fontWeight: "bold",
+                      color:
+                        item.status === "accepted"
+                          ? "green"
+                          : item.status === "rejected"
+                          ? "#dc2626"
+                          : "#d97706",
+                    }}
+                  >
+                    {item.status === "accepted"
+                      ? "🏆 ACCEPTED — WINNER"
+                      : item.status === "rejected"
+                      ? "❌ REJECTED"
+                      : "⏳ PENDING"}
+                  </Text>
+
+                  {/* SELLER DECISION BUTTONS */}
+
+                  {isSeller &&
+                    isHighestPending &&
+                    item.status === "pending" &&
+                    canSellerDecide && (
+                      <View style={{ marginTop: 10 }}>
+                        <TouchableOpacity
+                          onPress={() => acceptBid(item.id)}
+                          disabled={processingBid}
+                          style={{
+                            backgroundColor: processingBid
+                              ? "#777"
+                              : "#16834A",
+                            padding: 12,
+                            borderRadius: 8,
+                          }}
+                        >
+                          <Text
+                            style={{
+                              color: "white",
+                              textAlign: "center",
+                              fontWeight: "bold",
+                            }}
+                          >
+                            {processingBid
+                              ? "Processing..."
+                              : "🏆 Accept Highest Bid"}
+                          </Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          onPress={declineBid}
+                          disabled={processingBid}
+                          style={{
+                            backgroundColor: processingBid
+                              ? "#777"
+                              : "#DC2626",
+                            padding: 12,
+                            borderRadius: 8,
+                            marginTop: 8,
+                          }}
+                        >
+                          <Text
+                            style={{
+                              color: "white",
+                              textAlign: "center",
+                              fontWeight: "bold",
+                            }}
+                          >
+                            ❌ Decline Auction
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                </View>
+              );
+            }}
+          />
+        )}
 
         <TouchableOpacity
           onPress={() => router.replace("/auctions")}
