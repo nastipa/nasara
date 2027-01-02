@@ -408,6 +408,57 @@ useEffect(() => {
     (room.status === "live" ||
       room.status === "awaiting_seller_decision");
 
+      /* ================= AUCTION DECISION NOTIFICATION ================= */
+
+const sendAuctionDecisionNotification = async (
+  decision: "accepted" | "declined"
+) => {
+  if (!room) return;
+
+  try {
+    const {
+      data: { session },
+      error: sessionError,
+    } = await supabase.auth.getSession();
+
+    if (sessionError) throw sessionError;
+
+    if (!session?.access_token) {
+      throw new Error("Authentication token unavailable.");
+    }
+
+    const response = await fetch(
+      "https://nasara-upload-server.onrender.com/auctions/decision",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          auction_id: room.id,
+          decision,
+        }),
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok || !result.success) {
+      throw new Error(
+        result?.error || "Auction notification request failed."
+      );
+    }
+
+    console.log("AUCTION DECISION NOTIFICATIONS:", result);
+  } catch (notificationError: any) {
+    console.error(
+      "Auction decision succeeded, but notifications failed:",
+      notificationError?.message || notificationError
+    );
+  }
+};
+
   /* ================= PLACE BID ================= */
 
   const placeBid = async () => {
@@ -496,9 +547,69 @@ useEffect(() => {
         }
       );
 
-      if (error) throw error;
+     if (error) throw error;
 
-      setBidAmount("");
+// Notify the seller about the new bid.
+// Notification failure must not undo the successful bid.
+try {
+  const {
+    data: { session },
+    error: sessionError,
+  } = await supabase.auth.getSession();
+
+  if (sessionError) throw sessionError;
+
+  if (!session?.access_token) {
+    throw new Error("Authentication token unavailable.");
+  }
+
+  // Retrieve the newly placed bid belonging to this user.
+  const { data: newBid, error: bidLookupError } = await (supabase as any)
+    .from("auction_bids")
+    .select("id")
+    .eq("auction_id", room.id)
+    .eq("bidder_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (bidLookupError) throw bidLookupError;
+
+  if (!newBid?.id) {
+    throw new Error("Could not find the newly placed bid.");
+  }
+
+  const response = await fetch(
+    "https://nasara-upload-server.onrender.com/auctions/bid-placed",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({
+        bid_id: newBid.id,
+      }),
+    }
+  );
+
+  const result = await response.json();
+
+  if (!response.ok || !result.success) {
+    throw new Error(
+      result?.error || "Bid notification request failed."
+    );
+  }
+
+  console.log("NEW BID NOTIFICATION:", result);
+} catch (notificationError: any) {
+  console.error(
+    "Bid placed, but seller notification failed:",
+    notificationError?.message || notificationError
+  );
+}
+
+setBidAmount("");
 
       await loadBids();
       await loadRoom();
@@ -564,7 +675,9 @@ useEffect(() => {
           "The winning bid could not be accepted."
         );
       }
-
+// Notify the winning bidder and other rejected bidders.
+// Notification failure does not affect the accepted bid.
+await sendAuctionDecisionNotification("accepted");
       setTimeLeft(0);
 
       setRoom((previous) =>
@@ -639,6 +752,8 @@ useEffect(() => {
         if (!data?.success) {
           throw new Error("Could not decline this auction.");
         }
+        // Notify all bidders that the auction ended without a winner.
+await sendAuctionDecisionNotification("declined")
 
         setTimeLeft(0);
 

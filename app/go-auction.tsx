@@ -405,23 +405,81 @@ export default function GoAuctionScreen() {
   Date.now() + auctionDuration * 60 * 1000
 ).toISOString();
 
-const { error } = await (supabase as any)
-  .from("auctions")
-  .insert({
-    seller_id: user.id,
-    title: title.trim(),
-    starting_price: price,
-    duration_minutes: auctionDuration,
-    status: "live",
-    ends_at: auctionEndsAt,
-    image_url: imageUrl,
-    video_url: videoUrl,
-  });
+const { data: newAuction, error: auctionError } =
+  await (supabase as any)
+    .from("auctions")
+    .insert({
+      seller_id: user.id,
+      title: title.trim(),
+      starting_price: price,
+      duration_minutes: auctionDuration,
+      status: "live",
+      ends_at: auctionEndsAt,
+      image_url: imageUrl,
+      video_url: videoUrl,
+    })
+    .select("id")
+    .single();
 
-      if (error) {
-        throw error;
-      }
+if (auctionError) {
+  throw auctionError;
+}
 
+if (!newAuction?.id) {
+  throw new Error("Auction was created but its ID was not returned.");
+}
+
+// ==========================================
+// 🔔 NOTIFY BUYERS — IN-APP, NATIVE & BROWSER
+// ==========================================
+
+// Notification failure must not undo a successfully
+// created auction.
+
+try {
+  const {
+    data: { session },
+    error: sessionError,
+  } = await supabase.auth.getSession();
+
+  if (sessionError) {
+    throw sessionError;
+  }
+
+  if (!session?.access_token) {
+    throw new Error("Authentication token unavailable.");
+  }
+
+  const notificationResponse = await fetch(
+    "https://nasara-upload-server.onrender.com/auctions/created",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({
+        auction_id: newAuction.id,
+      }),
+    }
+  );
+
+  const notificationResult = await notificationResponse.json();
+
+  if (!notificationResponse.ok || !notificationResult.success) {
+    throw new Error(
+      notificationResult?.error ||
+      "Auction notification request failed."
+    );
+  }
+
+  console.log("AUCTION NOTIFICATIONS:", notificationResult);
+} catch (notificationError: any) {
+  console.error(
+    "Auction created, but notifications could not be sent:",
+    notificationError?.message || notificationError
+  );
+}
       // ==========================================
       // 🎉 SUCCESS
       // ==========================================
